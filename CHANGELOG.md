@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Corrected the cost comparison. The published figures priced plain Claude Code as a claude.ai
+  subscription bills it. With an API key it is cheaper, so desk-agent saves less: 1.4 times on the six
+  Commit0 libraries, not 1.8. [README.md](README.md#benchmark-results) now shows both. No runs changed.
+- Fixed a test that usually failed unless `PYTHONDONTWRITEBYTECODE` was set.
+- Added a GitHub Actions workflow that runs the tests on Linux, Windows and macOS.
+
 ## 0.1.0
 
 First release. Early: measured with Claude Opus and Claude Haiku in Claude Code, on Windows.

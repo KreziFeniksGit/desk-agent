@@ -4,6 +4,14 @@ All of it with Claude Opus 5.6 (thinker, medium effort) and Claude Haiku 5.5 (se
 Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
 These are small samples: apart from the first table, most numbers are one run.
 
+**Which cache price.** All runs were on a claude.ai subscription, where plain Claude Code keeps its
+cache for one hour. With an API key it
+[keeps it for five minutes](https://code.claude.com/docs/en/prompt-caching), and storing text is then
+cheaper: $5 instead of $8 per million tokens on Opus 5.6
+([prices](https://platform.claude.com/docs/en/about-claude/pricing)). Plain's figures below are at the
+one-hour price unless they say otherwise. The five-minute figures come from the token counts of the
+same runs, not from new runs. desk-agent stores nothing in the cache, so its figures do not change.
+
 ## Commit0: six public libraries, three runs each
 
 [Commit0](https://github.com/commit-0/commit0) takes real Python libraries, empties the bodies of
@@ -29,6 +37,18 @@ effort, with Read, Edit, Write, Grep, Glob and Bash; only Python commands were a
 | `voluptuous` (d98e0a0) | $0.93, $0.79, $0.77 | $1.81, $1.74, $1.72 | 148 of 148 |
 | `wcwidth` (0d00541) | $0.49, $0.27, $0.39 | $0.61, $0.67, $0.54 | 38 of 38 |
 | **all six, per run** | **$3.24, $2.96, $2.99** | **$5.61, $5.20, $5.73** | **908 of 915** |
+
+The same runs at the five-minute price, means of three:
+
+| library | desk-agent | plain, one hour | plain, five minutes | times cheaper |
+|---|---:|---:|---:|---:|
+| `cachetools` | $0.22 | $0.55 | $0.40 | 1.9 |
+| `deprecated` | $0.28 | $0.39 | $0.28 | 1.0 |
+| `simpy` | $0.75 | $1.08 | $0.85 | 1.1 |
+| `tinydb` | $0.61 | $1.13 | $0.90 | 1.5 |
+| `voluptuous` | $0.83 | $1.76 | $1.42 | 1.7 |
+| `wcwidth` | $0.38 | $0.61 | $0.46 | 1.2 |
+| **all six** | $3.06 | $5.51 | $4.32 | 1.4 |
 
 - Both sides passed exactly the same number of tests on every library in every run. The seven
   `deprecated` tests that both miss pass with the original code.
@@ -62,6 +82,9 @@ compared with the SlopCodeBench leaderboard**.
 So the newest agent cost about 35% less than the plain runs recorded before it, and passed 4 to 5
 fewer final tests. Counting the tests after every stage: 1,730 of 1,846 against 1,739 and 1,740.
 
+At the five-minute price the two plain runs would be about $6.80 and $6.73. The newest agent is then
+about 25% cheaper, and runs 1 and 2 go from 6% cheaper to 16% dearer.
+
 **What this does not show.** The newest version was run once, and against plain runs made earlier,
 not side by side. The agent was also improved while we were looking at these three problems, so
 they flatter it.
@@ -84,6 +107,9 @@ The runs above were back to back, so plain's chat stayed in the service's cache.
 hour between stages the history has to be paid for again. We have not measured a whole run that
 way; one resume after the cache had expired rewrote 109,382 tokens ($0.88).
 
+With an API key that happens after five minutes instead of an hour. The five-minute figures in this
+file count no such pause, so a user who stops to read or think would pay plain more than they show.
+
 ## Single tasks
 
 | task | agent | plain | note |
@@ -102,15 +128,16 @@ The limits of these:
 - The 297-file project is private.
 - Plain Claude Code had a few commands refused by the test's permission rules (1 to 6 a task), which
   may have added turns.
-- Claude Code bills plain's chat at the one-hour cache price. At the five-minute price, plain's figures
-  in the first task and in the $2.06 run would be a fifth to a quarter lower.
+- At the five-minute price, plain's $0.20 in the first task would be $0.15 and the $2.06 run would be
+  $1.62. Its other figures in this table were not worked out again.
 
 ## Questions instead of changes
 
 On 15 linked questions about a project (`loop.py --strict --session`, the same idea without
 editing): 15 correct for $0.81, against 15 correct for $1.15 from plain Opus in one chat and 14
 correct for $0.03 from plain Haiku. We had set the bar at 70% of plain Opus's price before the run;
-it came in at 70.1%.
+it came in at 70.1%. At the five-minute price plain Opus would be about $0.88, which puts the agent at
+about 92% of it.
 
 ## Not measured
 

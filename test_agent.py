@@ -180,7 +180,8 @@ class AgentTest(unittest.TestCase):
         self.assertIn("Your last CHECK script:\nimport app\n", fake.prompts[1])
 
     def test_the_command_allowed_in_advance_runs_without_asking(self):
-        command = 'python -c "import app; assert app.LIMIT == 12"'
+        # -B: the fake models edit faster than a compiled file's one-second clock notices
+        command = 'python -B -c "import app; assert app.LIMIT == 12"'
         systems = []
         fake = Fake(edit("LIMIT = 11", "LIMIT = 13") + f"\nRUN: {command}\nDONE IF PASS: ok",
                     edit("LIMIT = 13", "LIMIT = 12") + f"\nRUN: {command}\nDONE IF PASS: ok")
