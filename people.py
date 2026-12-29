@@ -3,6 +3,9 @@
 Every task the agent does for a person is a Job, kept in .quotegate/runs/ID.json in the project: the
 task, what was said since, which files were changed, and where the agent was, so it can go on after
 a question or a stop. The originals of edited files are in .quotegate/backup/ID.
+
+A job that runs next to others (--parallel) changes a copy of the project instead. Its record stays
+in the project, and --merge brings its changes over.
 """
 import difflib
 import fnmatch
@@ -13,6 +16,7 @@ import re
 import time
 from pathlib import Path
 
+import parallel
 import quotegate as q
 
 RULES_FILE = "desk-rules.md"
@@ -44,6 +48,11 @@ Write the DONE report for the user: plain words, first what they get, and no wor
 - <file>: <what changed in it and why, at most 15 words>
 If the project has tests, a change in what the code does comes with a small test of it."""
 PLAN_FIRST = "\n\nThe user wants a PLAN first for this task. Nothing is changed or run before they answer it."
+APART = """
+
+You work in your own copy of the project, next to other tasks. Only what you change with EDIT and CREATE is brought into the project later, not what a command changes. The copy has no git history{left}: do not use git, and do not treat what is missing as a fault of the project."""
+OTHERS = ("OTHER TASKS ARE CHANGING THESE FILES. Their changes and yours are put together later, "
+          "so change only the lines your task needs:")
 
 
 def folder(root):
@@ -135,13 +144,18 @@ class Job:
     """One task, from the first step to the end, also when it stops in between."""
 
     def __init__(self, root, data, questions=True, reader=None):
-        self.root, self.data = Path(root).resolve(), data
-        self.path = folder(root) / "runs" / f"{data['id']}.json"
+        self.home, self.data = Path(root).resolve(), data  # home: the project, where records are
+        self.path = folder(self.home) / "runs" / f"{data['id']}.json"
         self.inbox = self.path.with_suffix(".inbox")
-        self.backup = folder(root) / "backup" / data["id"]
+        self.backup = folder(self.home) / "backup" / data["id"]
         self.questions, self.reader = questions, reader  # reader(kind, text): the answer, or None
-        self.rules, self.never, self.cut = rules(root)
+        self.rules, self.never, self.cut = rules(self.home)
         self.lock = None
+
+    @property
+    def root(self):
+        """The files the job changes: the project, or its own copy of it."""
+        return parallel.place(self.home, self.data["id"]) if self.data.get("copy") else self.home
 
     def hold(self):
         """Show that this program works on the job. False if another one does."""
@@ -173,24 +187,43 @@ class Job:
 
     def standing(self):
         if self.data["undone"]:
-            return "undone"
-        return "cut off" if self.data["status"] == "running" and not self.works() else self.data["status"]
+            return "discarded" if self.data.get("discarded") else "undone"
+        if self.data["status"] == "running" and not self.works():
+            return "cut off"
+        if self.data["status"] == "finished" and self.data.get("copy"):
+            return "finished, not merged"
+        return self.data["status"]
 
     @classmethod
-    def new(cls, root, task, session=None, plan=False, follow=False, **kw):
+    def new(cls, root, task, session=None, plan=False, follow=False, copy=False, **kw):
         stamp = base = time.strftime("%Y%m%d-%H%M%S")
         n = 1
         # the task this one may correct: the last of the session, or with follow the last of all
         before = pick(root, want=lambda data: follow or (session and data["session"] == session))
-        while (folder(root) / "runs" / f"{stamp}.json").exists() or \
-                (folder(root) / "backup" / stamp).exists():
+        (folder(root) / "runs").mkdir(parents=True, exist_ok=True)
+        while True:  # tasks may be started at the same moment, so the name is taken by making the file
+            record = folder(root) / "runs" / f"{stamp}.json"
+            if not (folder(root) / "backup" / stamp).exists():
+                try:
+                    record.open("x").close()
+                    break
+                except FileExistsError:
+                    pass
             n += 1
             stamp = f"{base}-{n}"
+        left = []
+        if copy:
+            try:
+                left = parallel.make(Path(root).resolve(), stamp)
+            except BaseException:
+                record.unlink(missing_ok=True)
+                raise
         job = cls(root, {"id": stamp, "task": task, "session": session, "status": "running",
                          "before": before.data["id"] if before else None,
                          "plan": plan, "asks": 0, "talk": [], "edited": {}, "created": {},
                          "folders": [], "mixed": [], "progress": [], "read": 0, "cost": 0,
-                         "report": "", "state": None, "undone": False}, **kw)
+                         "report": "", "state": None, "undone": False,
+                         **({"copy": True, "left": left} if copy else {})}, **kw)
         job.write()
         job.hold()
         return job
@@ -289,6 +322,9 @@ class Job:
 
     def system(self):
         text = TALK + (QUESTIONS if self.questions else NO_QUESTIONS) + REPORT
+        if self.data.get("copy"):
+            left = self.data.get("left", [])[:8]
+            text += APART.format(left=f", and not the folders {', '.join(left)}" if left else "")
         if self.data["plan"] and self.questions:
             text += PLAN_FIRST
         text += guide(self.root)
@@ -315,14 +351,164 @@ def pick(root, name=None, want=lambda data: True):
     return next((job for job in jobs(root) if (job.data["id"] == name if name else want(job.data))), None)
 
 
+def working(root):
+    """The jobs a program is working on now."""
+    return [job for job in jobs(root) if job.works()]
+
+
 def busy(root):
-    """The job a program is working on now, or None."""
-    return next((job for job in jobs(root) if job.works()), None)
+    """The job a program is working on in the project itself, or None."""
+    return next((job for job in working(root) if not job.data.get("copy")), None)
+
+
+def others(root, me, seen):
+    """What to tell a job about the files in `seen` that other jobs are changing, or ""."""
+    lines = {}
+    for job in jobs(root):
+        if job.data["id"] == me or job.data["undone"] or not (job.data.get("copy") or job.works()):
+            continue
+        for rel in sorted(set(job.data["edited"]) | set(job.data["created"])):
+            if rel in seen:
+                lines.setdefault(rel, []).append(" ".join(job.data["task"].split())[:60])
+    if not lines:
+        return ""
+    return "\n".join([OTHERS] + [f"- {rel}: for the task \"{'\", \"'.join(tasks)}\""
+                                 for rel, tasks in sorted(lines.items())[:10]])
+
+
+def merge_job(job):
+    """(done, what to say) for one job that worked in its own copy."""
+    home, data = job.home, job.data
+    head = f"Job {data['id']}: {data['task'][:100]}"
+    copy, never = job.root, rules(home)[1]
+    if not copy.is_dir():
+        return False, f"{head}\nIts copy is gone, so there is nothing to merge: {copy}"
+    writes, both, stuck = {}, [], []
+    # what the job started from, kept aside: a merge that was cut off and is run again must compare
+    # with this, not with the originals for undo, which are replaced below
+    start = job.backup.with_name(data["id"] + "-start")
+    for rel in [*data["edited"], *data["created"]]:
+        ours, theirs = inside(copy, rel), inside(home, rel)
+        if not ours or not theirs or forbidden(rel, never):
+            stuck.append(f"{rel} (your rules or its place do not allow it)")
+        elif not ours.is_file():
+            continue  # a command removed it again
+        elif rel in data["created"]:
+            if not theirs.exists():
+                writes[rel] = ours.read_bytes()
+            elif not theirs.is_file() or theirs.read_bytes() != ours.read_bytes():
+                stuck.append(f"{rel} (the project got another file of that name)")
+        elif not theirs.is_file() or not (job.backup / rel).is_file():
+            stuck.append(f"{rel} (it, or its original, is gone)")
+        else:
+            base = start / rel if (start / rel).is_file() else job.backup / rel
+            merged, added = parallel.merge_lines(base.read_bytes(), theirs.read_bytes(), ours.read_bytes())
+            if merged is None:
+                stuck.append(f"{rel} (the same lines were changed)")
+            elif merged != theirs.read_bytes():
+                writes[rel] = merged
+                both += [rel] if added else []
+    if stuck:
+        return False, (f"{head}\nNothing of it was merged, because of: {'; '.join(stuck)}\n"
+                       f"See it with --diff --job {data['id']}. Give the task again so that it starts from "
+                       f"the project as it is now, and --discard --job {data['id']} this one.")
+    new = [rel for rel in writes if not (home / rel).exists()]
+    edited = [rel for rel in writes if rel not in new]
+    folders = [one.relative_to(home).as_posix() for rel in new for one in (home / rel).parents
+               if one.is_relative_to(home) and one != home and not one.exists()]
+    before = {rel: (home / rel).read_bytes() for rel in edited}
+    for rel in edited:
+        if not (start / rel).is_file():
+            (start / rel).parent.mkdir(parents=True, exist_ok=True)
+            (start / rel).write_bytes((job.backup / rel).read_bytes())
+    begun = []
+    try:
+        for rel, content in writes.items():
+            (home / rel).parent.mkdir(parents=True, exist_ok=True)
+            begun.append(rel)
+            (home / rel).write_bytes(content)
+    except OSError as error:  # all of a job or nothing of it
+        for rel in begun:
+            try:
+                if rel in before:
+                    (home / rel).write_bytes(before[rel])
+                else:
+                    (home / rel).unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False, f"{head}\nNothing of it was merged: {error}"
+    for rel in edited:  # from now on the originals are what the project had before the merge, for undo
+        (job.backup / rel).write_bytes(before[rel])
+    others_changed = [rel for rel in data.get("others", [])
+                      if rel not in data["edited"] and rel not in data["created"]]
+    parallel.remove(copy)
+    del data["copy"]
+    data.update(edited={rel: digest(home / rel) for rel in edited},
+                created={rel: digest(home / rel) for rel in new},
+                folders=list(dict.fromkeys(folders)), mixed=[], others=[], merged=True)
+    if data["status"] != "finished":
+        data["status"] = "stopped"
+    job.write()
+    said = [head, ("Merged: " + ", ".join(writes)) if writes else "The project already had all of it."]
+    if both:
+        said.append(f"Both added lines at the same place, so look at: {', '.join(both)}")
+    if others_changed:
+        said.append(f"Changed by commands in the copy and not brought over: {', '.join(others_changed[:20])}")
+    if writes:
+        said.append(f"To see or to take back: --diff --job {data['id']}, --undo --job {data['id']}")
+    return True, "\n".join(said)
+
+
+def merge(root, name=None):
+    """Bring the changes of finished parallel jobs into the project, oldest first; or of one job."""
+    root = Path(root).resolve()
+    now = busy(root)
+    if now:
+        return False, f"Merge when the agent has finished in the project itself: {now.data['task'][:100]}"
+    apart = [job for job in jobs(root)[::-1] if job.data.get("copy") and not job.data["undone"]]
+    if name:
+        chosen = [job for job in apart if job.data["id"] == name]
+        if not chosen:
+            return False, "No job of that id has changes waiting in a copy."
+        if chosen[0].works():
+            return False, "The agent is still working on that job."
+    else:
+        chosen = [job for job in apart if job.data["status"] == "finished"]
+    if not chosen:
+        rest = [f"- {job.data['id']} ({job.standing()}): {job.data['task'][:80]}" for job in apart]
+        return False, "\n".join(["No finished job waits to be merged."] + rest)
+    holder = lock(folder(root) / "merge.lock")
+    if not holder:
+        return False, "Another merge is running."
+    try:
+        results = [merge_job(job) for job in chosen]
+    finally:
+        holder.close()
+    return all(done for done, _ in results), "\n\n".join(said for _, said in results)
+
+
+def discard(root, name):
+    """Throw away the copy of a job, and with it what was not merged."""
+    job = pick(root, name) if name else None
+    if not job or not job.data.get("copy") or job.data["undone"]:
+        return False, "Name a job whose changes wait in a copy: --discard --job ID (see --status)."
+    if job.works():
+        return False, "The agent is still working on that job. Stop it first with --stop."
+    parallel.remove(job.root)
+    job.data.update(undone=True, discarded=True, state=None)
+    if job.data["status"] == "running":
+        job.data["status"] = "stopped"
+    job.write()
+    return True, f"Thrown away, and the project is as it was: {job.data['task'][:200]}"
 
 
 def send(root, text=None, stop=False, name=None):
     """Leave a message for the agent while it works."""
-    job = pick(root, name) if name else busy(root)
+    now = [] if name else working(root)
+    if len(now) > 1:
+        return False, "Several tasks are running, so add --job ID:\n" + "\n".join(
+            f"- {one.data['id']}: {one.data['task'][:80]}" for one in now)
+    job = pick(root, name) if name else next(iter(now), None)
     if not job or not job.works():
         return False, "The agent is not working on anything here, so nobody would read that."
     with job.inbox.open("a", encoding="utf-8") as out:
@@ -355,8 +541,10 @@ def show_diff(root, name=None):
     if not job:
         return False, "There is no job here that changed files."
     if job.data["undone"]:
-        return True, "That job was undone, so nothing of it is left to show."
+        return True, f"That job was {job.standing()}, so nothing of it is left to show."
     head = f"Job {job.data['id']}: {job.data['task'][:200]}"
+    if job.data.get("copy"):
+        head += "\nThese changes are in a separate copy, not yet in the project."
     since = [rel for rel, was in {**job.data["edited"], **job.data["created"]}.items()
              if rel in job.data["mixed"] or digest(job.root / rel) != was]
     if since:
@@ -399,14 +587,20 @@ def other_changes(job):
         return ""
     more = f" and {len(names) - 20} more" if len(names) > 20 else ""
     kept = [rel for rel in names if forbidden(rel, job.never)]
-    return ("Also changed while a command ran, by the command or by somebody else; --undo leaves these "
-            f"as they are: {', '.join(names[:20])}{more}"
+    after = ("--merge does not bring these over" if job.data.get("copy")
+             else "--undo leaves these as they are")
+    return (f"Also changed while a command ran, by the command or by somebody else; {after}: "
+            f"{', '.join(names[:20])}{more}"
             + (f"\nYour rules say never to touch: {', '.join(kept[:20])}" if kept else ""))
 
 
 def undo(root, name=None, force=False):
     """Put back every file of a job. All or nothing, unless a file cannot be written."""
-    job = pick(root, name, lambda data: not data["undone"] and (data["edited"] or data["created"]))
+    job = pick(root, name, lambda data: not data["undone"] and not data.get("copy")
+               and (data["edited"] or data["created"]))
+    if job and job.data.get("copy") and not job.data["undone"]:
+        return False, ("Its changes are not in the project yet, so there is nothing to undo. "
+                       f"--discard --job {job.data['id']} throws them away.")
     if not job or job.data["undone"] or not (job.data["edited"] or job.data["created"]):
         return False, "There is nothing to undo."
     data, root = job.data, job.root
@@ -463,7 +657,10 @@ def last_job(root, name):
         parts.append(job.talk()[-1500:])
     parts.append(f"How it ended: {job.standing()}. {data['report'][:800]}")
     if data["undone"]:
-        parts.append("The user undid its changes: they are no longer in the files.")
+        parts.append("The user threw its changes away: they never reached the files." if data.get("discarded")
+                     else "The user undid its changes: they are no longer in the files.")
+    elif data.get("copy"):
+        parts.append("Its changes are in a separate copy, NOT in these files: they are not merged yet.")
     else:
         diff = diff_text(job)
         if diff:
@@ -480,6 +677,12 @@ def status(root, name=None):
     data = job.data
     parts = [f"Job {data['id']} ({job.standing()}): {data['task'][:200]}"]
     parts += data["progress"][-12:]
+    if data.get("copy") and not data["undone"]:
+        parts.append("It works in a separate copy. --merge brings its changes into the project.")
+    also = [f"- {one.data['id']}: {' '.join(one.data['task'].split())[:80]}"
+            for one in working(root) if one.data["id"] != data["id"]]
+    if also and not name:
+        parts.append("Also working now:\n" + "\n".join(also))
     if job.standing() == "cut off":
         parts.append('It was killed in the middle. --answer "go on" continues it, --undo puts its files back.')
     if data["status"] == "waiting":

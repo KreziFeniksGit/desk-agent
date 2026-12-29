@@ -42,8 +42,15 @@ project. Answer small talk and questions about this chat yourself. Give the agen
      as a new task.
    - **The user wants it to stop**: `AGENT --stop --root .`, not killing it. It ends after the step it is
      in, and `--answer "go on"` continues it.
-   - **A second task while it works**: only one runs at a time in a project. Tell the user, and start it
-     when the first has ended.
+   - **A second task while it works**: a plain one is refused. Ask the user: wait, or run it next to the
+     first? Next to it: the command of step 3 with `--parallel` added. It works in its own copy of the
+     project, and nothing of it is in the project until it is merged. With more than one working,
+     `--tell` and `--stop` need `--job ID`, and so does `--answer` for a parallel task (the program
+     prints the id).
+   - **A parallel task has finished**: say its changes are not in the project yet, and merge when the
+     user wants them and no plain task is working: `AGENT --merge --root . --test "THE TEST COMMAND"`.
+     If it says the same lines were changed, nothing of that task was merged:
+     `AGENT --discard --job ID --root .` and give the task again, if the user agrees.
    - **It was killed** (status "cut off"): `--answer "go on"` continues it, or `--undo` puts its files back.
    - **How is it going**: `AGENT --status --root .`, and say it in a sentence. After the end it
      shows the report again, and the ids of older jobs.

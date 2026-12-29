@@ -12,6 +12,8 @@ them, and code (not a model) carries out every change.
   python agent.py --root path/to/project --tell "also do X"        (while it works; or --stop)
   python agent.py --root path/to/project --status                  (or --diff, --undo)
   python agent.py --root path/to/project --rule "never touch: vendor"
+  python agent.py "other task" --root path/to/project --parallel    (runs next to other tasks)
+  python agent.py --root path/to/project --merge                    (brings those into the project)
 
 Every command is shown to you and runs only if you type y, except the one you give with --test: that
 exact command runs whenever the agent asks for it. Files are changed without asking; the
@@ -26,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import loop
@@ -445,14 +448,38 @@ class Desk:
         return short
 
 
-def find(project, desk, task, query, llm, used, fresh):
+def search(project, task, query, llm, used):
+    """What Haiku chose for one search. Changes nothing, so several can run at once."""
+    try:
+        return scout.scout(project, project.index, task, query, llm, used, [])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        return error
+
+
+def searches(project, task, queries, llm, used):
+    """The answers to several searches, side by side, in the order they were asked."""
+    if not project.chunks:
+        return [None] * len(queries)
+    project.index  # built once here, not by every search at the same time
+    spent = [[] for _ in queries]
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+        found = list(pool.map(lambda query, mine: search(project, task, query, llm, mine),
+                              queries, spent))
+    for mine in spent:  # in the order asked, whichever answered first
+        used.extend(mine)
+    return found
+
+
+def find(project, desk, task, query, llm, used, fresh, found=None):
+    """found: the answer of an earlier search, for searches that were run together."""
     if not project.chunks:
         return "SEARCH: " + query + "\nThe project has no searchable files yet."
-    try:
-        ranges, ran = scout.scout(project, project.index, task, query, llm, used, [])
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-        return (f"SEARCH: {query}\nThe helper did not answer ({str(error)[:200]}). Use GREP and SHOW, "
+    if found is None:
+        found = search(project, task, query, llm, used)
+    if isinstance(found, Exception):
+        return (f"SEARCH: {query}\nThe helper did not answer ({str(found)[:200]}). Use GREP and SHOW, "
                 "or FIND again later. Files of the project: " + ", ".join(sorted(project.files))[:2000])
+    ranges, ran = found
     for rel, start, end in ranges:
         desk.add(rel, start, end)
         fresh.add(rel)
@@ -513,7 +540,7 @@ def refuse(command):
     return False
 
 
-def step_prompt(task, earlier, notepad, log, problems, desk, results, last, talk=""):
+def step_prompt(task, earlier, notepad, log, problems, desk, results, last, talk="", others=""):
     parts = ["EARLIER IN THIS SESSION:", earlier, ""] if earlier else []
     parts += [f"TASK: {task}", ""]
     if talk:
@@ -523,6 +550,8 @@ def step_prompt(task, earlier, notepad, log, problems, desk, results, last, talk
         parts += ["", "DONE SO FAR:"] + log[-LOG_SHOWN:]
     if problems:
         parts += ["", "PROBLEMS: " + "; ".join(problems)]
+    if others:
+        parts += ["", others]
     parts += ["", "YOUR DESK:", desk or "(empty)", "", "RESULTS:", results]
     if last:
         parts += ["", "This is your last step. Reply with DONE."]
@@ -533,7 +562,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         model=loop.BOSS_MODEL, session=None, say=lambda text: None, allowed=None,
         job=None):
     """job: a people.Job if a person may talk with the agent; without it nothing is asked or kept."""
-    files = Files(root, job)
+    files = Files(job.root if job else root, job)
     project = loop.Project(files.root)
     system, earlier = SYSTEM, ""
     if allowed:  # one command that runs without asking, only if it is written exactly like this
@@ -546,7 +575,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         earlier = session.recent()[0]
     if job:
         earlier = "\n\n".join(part for part in (
-            earlier, people.last_job(root, job.data["before"])) if part)
+            earlier, people.last_job(job.home, job.data["before"])) if part)
         system += job.system()
 
     def looking():
@@ -603,8 +632,10 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
             if max_cost is not None and sum(one.get("cost", 0) for _, one in used) >= max_cost:
                 why = f"the cost limit of ${max_cost:.2f} was reached"
                 break
+            others = people.others(job.home, job.data["id"],
+                                   {*desk.held, *files.edited, *files.created}) if job else ""
             prompt = step_prompt(task, earlier, notepad, log, problems, desk.text(project), results,
-                                 step == steps, job.talk() if job else "")
+                                 step == steps, job.talk() if job else "", others)
             reply, usage = llm(model, system, prompt)
             used.append(("boss", usage))
             trace.append({"prompt": prompt, "reply": reply})
@@ -629,7 +660,8 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
 
             outputs, codes, changed = [], [], clean  # changed: every edit so far was made
             count, left_out, failed = 0, [], None  # failed: the check to show again
-            for kind, argument, old, new in actions:
+            ahead = {}  # position of a FIND -> its answer, when it was run together with others
+            for at, (kind, argument, old, new) in enumerate(actions):
                 if kind not in ("EDIT", "CREATE", "CHECK EDIT"):
                     count += 1
                     if count > MAX_ACTIONS:
@@ -644,8 +676,17 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     job.look()
                 if kind == "FIND":
                     clean = False
+                    if at not in ahead:  # FINDs that follow each other see the same files
+                        row = []
+                        while at + len(row) < len(actions) and actions[at + len(row)][0] == "FIND" \
+                                and count + len(row) <= MAX_ACTIONS:
+                            row.append(actions[at + len(row)][1])
+                        if len(row) > 1:
+                            answers = searches(project, looking(), row, llm, used)
+                            ahead.update(enumerate(answers, at))
                     tell(f"  looked for: {argument[:100]}")
-                    outputs.append(find(project, desk, looking(), argument, llm, used, fresh))
+                    outputs.append(find(project, desk, looking(), argument, llm, used, fresh,
+                                        ahead.get(at)))
                     log.append(f"- FIND {argument[:80]}")
                 elif kind == "SHOW":
                     clean = False
@@ -800,7 +841,9 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         if job and written and not waiting:
             report += "\nThe agent's last notes:\n" + "\n".join(f"- {note[:300]}" for note in written[-5:])
     if session is not None and (finished or not job):  # an unfinished job can still go on
-        session.add(task, report, ([f"the user said: {text}" for text in job.user_said()] if job else [])
+        apart = "(In a separate copy, not merged yet.) " if job and job.data.get("copy") else ""
+        session.add(task, apart + report,
+                    ([f"the user said: {text}" for text in job.user_said()] if job else [])
                     + written, files.edited + files.created)
     total = {}
     for _, one in used:
@@ -852,10 +895,16 @@ def arguments():
     what.add_argument("--status", action="store_true", help="what it is doing or did last, and the jobs before")
     what.add_argument("--diff", action="store_true", help="every line the last job changed")
     what.add_argument("--undo", action="store_true", help="put back the files of the last job")
+    what.add_argument("--merge", action="store_true",
+                      help="bring the changes of finished --parallel tasks into the project")
+    what.add_argument("--discard", action="store_true",
+                      help="throw away the copy of the --parallel task named with --job")
     what.add_argument("--rule", metavar="TEXT", help=f"add a rule for every later task to {people.RULES_FILE}. "
                       "'never touch: PATH, PATH' is also enforced by code")
     parser.add_argument("--job", metavar="ID", help="an older job, for the options above")
     parser.add_argument("--force", action="store_true", help="undo also when files were changed since")
+    parser.add_argument("--parallel", action="store_true",
+                        help="work in a separate copy of the project, so that it can run next to other tasks")
     parser.add_argument("--plan", action="store_true", help="show a plan and wait before changing anything")
     parser.add_argument("--follow", action="store_true",
                         help="this task corrects or builds on the last one, without a --session")
@@ -867,7 +916,8 @@ def arguments():
     parser.add_argument("--model", default=loop.BOSS_MODEL)
     parser.add_argument("--session", help="a name: what was written down carries to the next task")
     parser.add_argument("--test", metavar="COMMAND",
-                        help="one command the agent may run without asking, such as your tests")
+                        help="one command the agent may run without asking, such as your tests; "
+                             "with --merge it runs after merging")
     args = parser.parse_args()
     for name in ("task", "answer", "tell"):
         text = getattr(args, name)
@@ -901,6 +951,17 @@ def small_job(args):
         return people.undo(args.root, args.job, args.force)
     if args.rule is not None:
         return people.add_rule(args.root, args.rule)
+    if args.discard:
+        return people.discard(args.root, args.job)
+    if args.merge:
+        done, said = people.merge(args.root, args.job)
+        if args.test and "\nMerged: " in said:  # two changes that are fine alone may not be together
+            code, output = run_command(args.test, Path(args.root).resolve())
+            done = done and code == 0
+            said += (f"\n\nAfter merging, {args.test}: passed." if code == 0 else
+                     f"\n\nAfter merging, {args.test}: FAILED. --undo --job ID takes a task back.\n"
+                     + "\n".join(output.split("\n")[-OUTPUT_TAIL:]))
+        return done, said
     return None
 
 
@@ -913,10 +974,13 @@ def main():
         print(small[1])
         return 0 if small[0] else 1
 
-    now = people.busy(args.root)
+    found = people.pick(args.root, args.job) if args.answer is not None else None
+    apart = bool(found and found.data.get("copy")) if args.answer is not None else args.parallel
+    now = None if apart else people.busy(args.root)
     if now:  # two at once would change files under each other
         print(f"The agent is already working in this project on: {now.data['task'][:200]}\n"
-              "Add to that with --tell, or give it this when that has ended.")
+              "Add to that with --tell, give it this when that has ended, or run it next to that one "
+              "with --parallel.")
         return 1
     try:
         config = models.read()  # which models, if install.py was told other than Claude's
@@ -930,17 +994,26 @@ def main():
     person = someone_there()
     talk = {"questions": not args.no_questions, "reader": ask_person if person else None}
     if args.answer is not None:
-        found = people.pick(args.root, args.job)
         if not found or found.data["undone"] or found.data["status"] == "finished":
             print("The last job does not wait for an answer and cannot go on. Give a new task, with "
                   "--follow if it belongs to the last one, or name an older job with --job.")
             return 1
         job = people.Job(args.root, found.data, **talk)
+        if not job.root.is_dir():
+            print(f"Its copy is gone: {job.root}. --discard --job {job.data['id']} and give the task again.")
+            return 1
         if not job.resume(args.answer):
             print("The agent is already working on that.")
             return 1
     else:
-        job = people.Job.new(args.root, args.task, args.session, args.plan, args.follow, **talk)
+        try:
+            job = people.Job.new(args.root, args.task, args.session, args.plan, args.follow,
+                                 args.parallel, **talk)
+        except (ValueError, OSError) as error:
+            print(f"No copy could be made. {error}")
+            return 1
+    if job.data.get("copy"):
+        print(f"Job {job.data['id']} works in its own copy of the project: {job.root}")
     if job.cut:
         print(f"{people.RULES_FILE} is longer than {people.RULE_CHARS} characters: the agent sees only "
               "the start.")
@@ -959,7 +1032,10 @@ def main():
     if result["edited"] or result["created"]:
         print("\nFiles changed (counted by the program; the reasons are the agent's words):")
         print(people.summary(job, why))
-        print("All lines: --diff. Put everything back: --undo.")
+        ident = job.data["id"]
+        print(f"They are in the copy, not yet in the project. Bring them in: --merge --job {ident}. "
+              f"All lines: --diff --job {ident}. Throw away: --discard --job {ident}."
+              if job.data.get("copy") else "All lines: --diff. Put everything back: --undo.")
     if people.other_changes(job):
         print("\n" + people.other_changes(job))
     done = [line for line in result["log"] if line.startswith(("- EDIT", "- CREATE", "- RUN", "- CHECK"))]
@@ -968,6 +1044,7 @@ def main():
         print("\n".join(done))
     if not result["finished"]:
         print(f"\nTo go on: --answer \"{'YOUR ANSWER' if waits else 'go on'}\"" + (
+            f" --job {job.data['id']}" if job.data.get("copy") else "") + (
             f" --test \"{args.test}\"" if args.test else ""))
     cost = result["usage"].get("cost", 0)
     whole = f"; ${job.data['cost']:.3f} for the whole job" if job.data["cost"] - cost > 0.0005 else ""

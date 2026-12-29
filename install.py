@@ -24,7 +24,7 @@ import models
 import quotegate as q
 
 HERE = Path(__file__).resolve().parent
-CODE = ("agent.py", "people.py", "loop.py", "quotegate.py", "scout.py", "models.py")
+CODE = ("agent.py", "people.py", "parallel.py", "loop.py", "quotegate.py", "scout.py", "models.py")
 HARNESSES = {"claude": "Claude Code", "codex": "Codex", "opencode": "opencode", "terminal": "a terminal only"}
 # services reached with a key over the same kind of API: (address, the variable that holds the key)
 APIS = {

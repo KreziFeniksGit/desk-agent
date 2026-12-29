@@ -61,6 +61,32 @@ python agent.py --root path/to/project --undo
 `--session NAME` carries what it wrote down to the next task, `--max-cost` sets a limit in dollars,
 `--plan` makes it show a plan first. `python agent.py --help` lists the rest.
 
+### Several tasks at once
+
+New, and tested with stand-in models only.
+
+```
+python agent.py "add dark mode" --root path/to/project --parallel
+python agent.py "fix the login bug" --root path/to/project --parallel
+python agent.py --merge --root path/to/project --test "python -m unittest"
+```
+
+- A `--parallel` task works in its own copy of the project, under `~/.desk-agent/copies/`
+  (`DESK_AGENT_COPIES` changes where). The project does not change until you merge.
+- **`--merge`** puts finished tasks into the project, oldest first, or one with `--job ID`. Changes to
+  different lines of a file are combined. If two changed the same or neighbouring lines, nothing of
+  the later task is merged and it says which file. `--diff` shows a task before the merge, `--undo`
+  takes it back after, `--discard --job ID` throws it away unmerged.
+- **Warnings:** a task is told when a file it is looking at has been changed by another one, so it
+  keeps its edits small. It is a note, not a lock: nobody waits and nobody is blocked.
+- A merge that succeeds can still be wrong: one task renames a function, another adds a call to the old
+  name. Give `--test` with `--merge`.
+- The copy has no `.git`, no `node_modules`, virtual environments or build folders, and no linked
+  folders, so tests that need them fail there. Other files are copied, `.env` too. A package installed
+  in editable mode (`pip install -e`) still points at the project, not the copy. Changes made by
+  commands stay in the copy. Projects over 20,000 files or 500 MB are not copied.
+- It saves time, not money: each task costs what it costs alone.
+
 ## Before you run it
 
 - **It changes your files without asking.** The originals of edited files are copied to
@@ -116,7 +142,8 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 - Measured on small and medium Python programs and a few tasks in one project. Large codebases and
   other languages are not measured.
 - It reads text source files up to 100 KB each.
-- One task at a time per project.
+- One task at a time in the project folder itself; more only with `--parallel`, which has not been
+  run with real models.
 - Only Windows has been used. The tests and the code are meant to work on macOS and Linux, but
   nobody has run them there.
 - The steps of `/desk-agent` were followed by hand from a chat; typing the command itself has not

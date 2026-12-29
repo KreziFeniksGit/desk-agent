@@ -187,6 +187,8 @@ class Memory:
         return {i + 1: texts[i] for i in sorted(chosen)}
 
     def add(self, question, answer, notes, lines):
+        if self.path and self.path.exists():  # a task that ran next to this one may have written
+            self.entries = json.loads(self.path.read_text(encoding="utf-8"))
         self.entries.append({"question": question, "answer": answer, "notes": list(dict.fromkeys(notes)),
                              "lines": list(dict.fromkeys(lines))})
         if self.path:
