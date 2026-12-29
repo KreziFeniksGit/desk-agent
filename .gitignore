@@ -1,0 +1,7 @@
+__pycache__/
+bench-env/
+bench/data/
+bench/results/
+.quotegate/
+models.json
+*.old

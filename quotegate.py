@@ -1,0 +1,484 @@
+"""quotegate: answer questions about a project, showing only claims backed by exact quotes.
+
+Haiku picks which excerpts Opus sees. Opus starts fresh on every call and must
+quote the files. Plain code checks every quote before you see it or it is saved.
+Uses the `claude` CLI and its existing login. Standard library only.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+SELECTOR_MODEL = "claude-haiku-5-5"
+ANSWER_MODEL = "claude-opus-5-6"
+CHUNK_LINES = 60
+CHUNK_OVERLAP = 8
+BUDGET_CHARS = 40_000          # excerpt text per Opus call, about 10k tokens
+MAX_FILE_BYTES = 100_000
+MIN_QUOTE_CHARS = 12
+STATE_DIR = ".quotegate"
+EXTENSIONS = {".c", ".cc", ".cpp", ".h", ".hpp", ".ino", ".py", ".js", ".ts", ".tsx", ".jsx",
+              ".java", ".kt", ".go", ".rs", ".rb", ".cs", ".php", ".swift", ".md", ".txt",
+              ".ini", ".toml", ".yaml", ".yml", ".json", ".html", ".css", ".sh", ".ps1", ".sql"}
+SKIP_DIRS = {".git", ".pio", ".venv", "venv", "node_modules", "build", "dist",
+             "__pycache__", ".claude", STATE_DIR}
+SECRET_NAMES = re.compile(r"(^\.env)|secret|credential|password|\.pem$|\.key$", re.I)
+
+SELECTOR_SYSTEM = (
+    "You choose which parts of a project another model will read to answer a question. "
+    "You never answer the question and never state facts about the project. "
+    "Reply with exactly one line: PICK: id, id, id  (at most 10 ids, most useful first). "
+    "Ids are chunk numbers like 12 or saved cards like C3."
+)
+
+ANSWER_SYSTEM = """You answer a question about a project using ONLY the excerpts in this message. You have no other knowledge of the project.
+
+Reply only with blocks in this exact format:
+
+CLAIM: <one short fact that helps answer the question>
+FILE: <path exactly as shown in the excerpt header>
+QUOTE:
+<<<
+<lines copied character for character from that file's excerpt>
+>>>
+
+Rules:
+- Every number and code identifier in a CLAIM must appear in its quote. Do not convert units or mention line numbers.
+- A claim may have several FILE/QUOTE pairs.
+- If the excerpts do not contain what is needed, add a line: NEED: <what is missing>
+- If the question assumes something the excerpts contradict, say so in a CLAIM with the quote that shows it. If they neither show it nor contradict it, use NEED.
+- Write nothing outside these blocks."""
+
+
+# ---------------------------------------------------------------- project files
+
+def read_text(path):
+    return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def project_files(root):
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if (not path.is_file() or path.suffix.lower() not in EXTENSIONS
+                or SKIP_DIRS.intersection(rel.parts) or SECRET_NAMES.search(path.name)
+                or path.stat().st_size > MAX_FILE_BYTES):
+            continue
+        yield rel.as_posix(), path
+
+
+DEFINITION = re.compile(
+    r"^(?:#define\s+(\w+)|(?:struct|class|enum)\s+(\w+)|\s*def\s+(\w+)|"
+    r"[A-Za-z_][\w\s\*:<>,&\[\]]*?\b(\w+)\s*\([^;]*$|#{1,4}\s+(.{3,60}))", re.M)
+
+
+def build_chunks(root):
+    chunks = []
+    for rel, path in project_files(root):
+        lines = read_text(path).split("\n")
+        step = CHUNK_LINES - CHUNK_OVERLAP
+        for start in range(0, max(1, len(lines) - CHUNK_OVERLAP), step):
+            text = "\n".join(lines[start:start + CHUNK_LINES])
+            names = [next(g for g in m.groups() if g) for m in DEFINITION.finditer(text)]
+            chunks.append({"id": len(chunks) + 1, "file": rel, "start": start + 1,
+                           "end": min(len(lines), start + CHUNK_LINES), "text": text,
+                           "names": list(dict.fromkeys(names))[:8]})
+    return chunks
+
+
+# ---------------------------------------------------------------- retrieval
+
+def words(text):
+    out = []
+    for token in re.findall(r"[A-Za-z]+|\d+", text):
+        parts = re.findall(r"[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[A-Z]+|\d+", token)
+        out += [p.lower() for p in parts if len(p) > 1]
+    return out
+
+
+def rank(chunks, query, top):
+    """Plain BM25 keyword ranking."""
+    docs = [Counter(words(c["file"] + "\n" + c["text"])) for c in chunks]
+    if not docs:
+        return []
+    avg = sum(sum(d.values()) for d in docs) / len(docs)
+    scores = [0.0] * len(docs)
+    for term in set(words(query)):
+        df = sum(1 for d in docs if term in d)
+        if not df:
+            continue
+        idf = math.log(1 + (len(docs) - df + 0.5) / (df + 0.5))
+        for i, d in enumerate(docs):
+            tf = d[term]
+            scores[i] += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * sum(d.values()) / avg))
+    order = sorted(range(len(docs)), key=lambda i: -scores[i])
+    return [chunks[i] for i in order[:top] if scores[i] > 0]
+
+
+def selector_prompt(question, chunks, cards, shown_ids):
+    query = set(words(question))
+    lines = [f"QUESTION: {question}", "", "ALL CHUNKS (id file:lines names):"]
+    lines += [f"{c['id']} {c['file']}:{c['start']}-{c['end']} {', '.join(c['names'])}" for c in chunks]
+    lines += ["", "KEYWORD MATCHES (id, then matching lines):"]
+    for c in rank(chunks, question, 25):
+        hits = sorted(c["text"].split("\n"), key=lambda l: -len(query & set(words(l))))[:2]
+        lines.append(f"{c['id']}: " + " | ".join(h.strip()[:100] for h in hits))
+    if cards:
+        lines += ["", "SAVED CARDS:"] + [f"C{n} {c['claim']}" for n, c in enumerate(cards, 1)]
+    if shown_ids:
+        lines += ["", "ALREADY SHOWN (pick others): " + ", ".join(map(str, sorted(shown_ids)))]
+    return "\n".join(lines)
+
+
+def parse_picks(reply):
+    match = re.search(r"PICK:(.*)", reply)
+    return re.findall(r"C?\d+", match.group(1) if match else reply)[:10]
+
+
+def take_within_budget(chunks, wanted_ids, budget):
+    by_id = {c["id"]: c for c in chunks}
+    chosen, used = [], 0
+    for i in wanted_ids:
+        c = by_id.get(i)
+        if c and c not in chosen and used + len(c["text"]) <= budget:
+            chosen.append(c)
+            used += len(c["text"])
+    return chosen
+
+
+def to_excerpts(root, chosen):
+    """Merge overlapping chunks so each excerpt is one continuous range of a file."""
+    ranges = {}
+    for c in chosen:
+        ranges.setdefault(c["file"], []).append((c["start"], c["end"]))
+    excerpts = []
+    for rel, spans in ranges.items():
+        lines = read_text(root / rel).split("\n")
+        merged = []
+        for start, end in sorted(spans):
+            if merged and start <= merged[-1][1] + 1:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        excerpts += [{"file": rel, "start": s, "text": "\n".join(lines[s - 1:e])} for s, e in merged]
+    return excerpts
+
+
+def render(excerpts):
+    return "\n\n".join(
+        f"=== {e['file']} (from line {e['start']}) ===\n{e['text']}" for e in excerpts)
+
+
+# ---------------------------------------------------------------- the gate
+
+def parse_answer(reply):
+    claims, needs = [], []
+    for line in re.findall(r"^NEED:\s*(.+)$", reply, re.M):
+        needs.append(line.strip())
+    for block in re.split(r"^CLAIM:", reply, flags=re.M)[1:]:
+        claim = block.split("\nFILE:")[0].split("\nNEED:")[0].strip()
+        quotes = [{"file": f.strip(), "quote": q} for f, q in re.findall(
+            r"^FILE:\s*(.+?)\s*\nQUOTE:\s*\n<<<\n(.*?)\n>>>", block, re.M | re.S)]
+        claims.append({"claim": claim, "quotes": quotes})
+    return claims, needs
+
+
+def squash(text):
+    return "\n".join(line.strip() for line in text.split("\n"))
+
+
+def locate(quote, excerpts, filename):
+    """Return the line where the quote starts in what the model was shown, or None."""
+    needle = squash(quote).strip("\n")
+    if len(re.sub(r"\s", "", needle)) < MIN_QUOTE_CHARS:
+        return None
+    for e in excerpts:
+        if e["file"] != filename:
+            continue
+        haystack = squash(e["text"])
+        at = haystack.find(needle)
+        if at >= 0:
+            return e["start"] + haystack[:at].count("\n")
+    return None
+
+
+def facts_in(claim):
+    """Numbers and code identifiers: the parts of a claim that can be checked mechanically."""
+    numbers = re.findall(r"(?<![\w.])\d+(?:\.\d+)?", claim)
+    names = [t for t in re.findall(r"[A-Za-z_]\w*", claim)
+             if "_" in t or re.search(r"[a-z][A-Z]", t)]
+    return set(numbers), set(names)
+
+
+def enclosing_name(line, excerpts, filename):
+    """Name of the function around a line, if its header is in what the model was shown."""
+    for e in excerpts:
+        lines = e["text"].split("\n")
+        at = line - e["start"]
+        if e["file"] != filename or not 0 <= at < len(lines):
+            continue
+        for i in range(at, -1, -1):
+            header = re.match(r"^[A-Za-z_][\w\s\*:<>,&]*?\b(\w+)\s*\([^;]*$", lines[i])
+            if header:
+                return header.group(1)
+            if i < at and lines[i].startswith("}"):
+                break
+    return ""
+
+
+def check(claim, excerpts, strict=True):
+    """Return (ok, reason). No AI here."""
+    if not claim["quotes"]:
+        return False, "no quote in the required format"
+    for q in claim["quotes"]:
+        line = locate(q["quote"], excerpts, q["file"])
+        if line is None:
+            return False, f"quote not found in the shown part of {q['file']} (or too short)"
+        q["line"] = line
+    if strict:
+        evidence = "\n".join(q["quote"] + "\n" + q["file"] for q in claim["quotes"])
+        numbers, names = facts_in(claim["claim"])
+        missing = sorted(n for n in numbers
+                         if not re.search(rf"(?<![\d.]){re.escape(n)}(?!\.?\d)", evidence))
+        around = {enclosing_name(q["line"], excerpts, q["file"]) for q in claim["quotes"]}
+        missing += sorted(n for n in names if n not in evidence and n not in around)
+        if missing:
+            return False, "not in the quote: " + ", ".join(missing)
+    return True, ""
+
+
+# ---------------------------------------------------------------- memory cards
+
+def card_dir(root):
+    return root / STATE_DIR / "cards"
+
+
+def load_cards(root):
+    """Return (fresh cards, number dropped because a source file changed)."""
+    fresh, dropped = [], 0
+    for path in sorted(card_dir(root).glob("*.json")):
+        card = json.loads(path.read_text(encoding="utf-8"))
+        current = all((root / q["file"]).is_file() and file_hash(root / q["file"]) == q["hash"]
+                      for q in card["quotes"])
+        if current:
+            fresh.append(card)
+        else:
+            path.unlink()
+            dropped += 1
+    return fresh, dropped
+
+
+def save_card(root, claim):
+    card_dir(root).mkdir(parents=True, exist_ok=True)
+    quotes = [dict(q, hash=file_hash(root / q["file"])) for q in claim["quotes"]]
+    card = {"claim": claim["claim"], "quotes": quotes, "saved": time.strftime("%Y-%m-%d %H:%M")}
+    key = hashlib.sha256((claim["claim"] + quotes[0]["quote"]).encode()).hexdigest()[:12]
+    (card_dir(root) / f"{key}.json").write_text(
+        json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- model calls
+
+NO_CLAUDE = ("the `claude` program was not found. Install Claude Code "
+             "(https://code.claude.com/docs/en/setup), sign in with `/login`, then run this again")
+SIGN_IN = ("the `claude` program is not signed in. Open a terminal (not a chat), type `claude`, "
+           "then `/login`. After that, run this again")
+
+
+def find_program(name):
+    """shutil.which, but only in the folders PATH names. On Windows which() also looks in the current
+    folder first, which here is the project: a claude.cmd lying in it must not be what gets run."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(folder):
+            found = shutil.which(os.path.join(folder, name))
+            if found:
+                return found
+    return None
+
+
+def call_claude(model, system, prompt, tools="", cwd=None, effort="medium"):
+    """One fresh, isolated call: no history, no CLAUDE.md, no plugins, no memory."""
+    # Never the bare name: Windows would then also look for it in the current folder, the project.
+    program = find_program("claude") or os.path.join(os.sep, "not-found", "claude")
+    command = [program, "-p", "--model", model, "--safe-mode",
+               "--tools", tools, "--strict-mcp-config", "--disable-slash-commands",
+               "--no-session-persistence", "--system-prompt", system,
+               "--effort", effort, "--output-format", "json"]
+    if tools:
+        command += ["--allowedTools", tools]
+    # A one-shot call never reads its prompt cache back, and writing it costs twice the input
+    # price. With tools the call has several turns that do read it, so the cache stays on.
+    env = None if tools else {**os.environ, "DISABLE_PROMPT_CACHING": "1"}
+    for attempt in (1, 2):
+        with tempfile.TemporaryDirectory() as empty:
+            try:
+                done = subprocess.run(command, input=prompt, capture_output=True, text=True,
+                                      encoding="utf-8", cwd=cwd or empty, timeout=900, env=env)
+            except FileNotFoundError:
+                if find_program("claude"):
+                    raise  # something else is missing
+                raise RuntimeError(f"claude call failed: {NO_CLAUDE}") from None
+        try:
+            data = json.loads(done.stdout)
+            if not data.get("is_error"):
+                break
+            problem = str(data.get("result"))
+        except ValueError:
+            problem = (done.stderr or done.stdout)[-400:]
+        if "Not logged in" in problem:  # trying again cannot help
+            raise RuntimeError(f"claude call failed: {SIGN_IN}")
+        if attempt == 2:
+            raise RuntimeError(f"claude call failed: {problem}")
+        time.sleep(5)
+    used = data.get("modelUsage", {}).values()
+    cached = sum(m.get("cacheReadInputTokens", 0) for m in used)  # part of the input
+    return data.get("result", ""), {**({"cached": cached} if cached else {}),
+        "calls": 1, "turns": data.get("num_turns", 1), "cost": data.get("total_cost_usd", 0.0),
+        "input": sum(m.get("inputTokens", 0) + m.get("cacheReadInputTokens", 0)
+                     + m.get("cacheCreationInputTokens", 0) for m in used),
+        "output": sum(m.get("outputTokens", 0) for m in used)}
+
+
+def add_usage(total, one):
+    for key, value in one.items():
+        total[key] = total.get(key, 0) + value
+
+
+# ---------------------------------------------------------------- pipeline
+
+def answer(root, question, llm=call_claude, strict=True, memory=True, rounds=2,
+           model=ANSWER_MODEL):
+    root = Path(root).resolve()
+    chunks = build_chunks(root)
+    cards, dropped = load_cards(root) if memory else ([], 0)
+    usage, shown, accepted, rejected, needs, transcript = {}, set(), [], [], [], []
+    ask_for, feedback = question, ""
+
+    for round_number in range(1, rounds + 1):
+        reply, used = llm(SELECTOR_MODEL, SELECTOR_SYSTEM,
+                          selector_prompt(ask_for, chunks, cards, shown))
+        add_usage(usage, used)
+        picks = parse_picks(reply)
+        wanted = [int(p) for p in picks if not p.startswith("C")]
+        wanted += [c["id"] for c in rank(chunks, ask_for, 2)]
+        chosen = take_within_budget(chunks, wanted, BUDGET_CHARS)
+        shown.update(c["id"] for c in chosen)
+        excerpts = to_excerpts(root, chosen)
+        picked_cards = [cards[int(p[1:]) - 1] for p in picks
+                        if p.startswith("C") and 0 < int(p[1:]) <= len(cards)]
+        excerpts += [{"file": q["file"], "start": q["line"], "text": q["quote"]}
+                     for card in picked_cards for q in card["quotes"]]
+
+        prompt = f"{render(excerpts)}\n\nQUESTION: {question}{feedback}"
+        reply, used = llm(model, ANSWER_SYSTEM, prompt)
+        add_usage(usage, used)
+        claims, needs = parse_answer(reply)
+        transcript.append({"reply": reply, "excerpts": excerpts})
+
+        rejected_now = []
+        for claim in claims:
+            ok, reason = check(claim, excerpts, strict)
+            if not ok:
+                rejected_now.append(dict(claim, reason=reason))
+            elif claim["claim"] not in [a["claim"] for a in accepted]:
+                accepted.append(claim)
+        rejected += rejected_now
+        # A second round costs about as much as the first, so only run it with nothing to show.
+        if accepted or (not needs and not rejected_now):
+            break
+        ask_for = question + " " + " ".join(needs)
+        feedback = "".join(f"\n\nREJECTED, fix or drop: {r['claim']} ({r['reason']})"
+                           for r in rejected_now)
+
+    if memory:
+        for claim in accepted:
+            save_card(root, claim)
+    return {"claims": accepted, "rejected": rejected, "needs": needs, "usage": usage,
+            "dropped_cards": dropped, "rounds": transcript}
+
+
+def as_text(result):
+    out = []
+    for claim in result["claims"]:
+        where = ", ".join(f"{q['file']}:{q['line']}" for q in claim["quotes"])
+        out.append(f"- {claim['claim']}  [{where}]")
+    if not out:
+        out.append("No verified answer.")
+    out += [f"Not found: {n}" for n in result["needs"]]
+    return "\n".join(out)
+
+
+def report(result):
+    u = result["usage"]
+    print(as_text(result))
+    print(f"\n({len(result['rejected'])} claim(s) rejected by the checker, "
+          f"{u.get('calls', 0)} calls, {u.get('input', 0):,} in / {u.get('output', 0):,} out tokens, "
+          f"about ${u.get('cost', 0):.3f} at API prices)")
+    if result["dropped_cards"]:
+        print(f"({result['dropped_cards']} saved card(s) dropped: their files changed)")
+
+
+def chat(root, strict, model):
+    """Haiku turns follow-ups into standalone questions. It adds no facts to answers."""
+    history = []
+    print("Ask about the project. Empty line to quit.")
+    while True:
+        try:
+            question = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if not question:
+            return
+        if history:
+            question, _ = call_claude(
+                SELECTOR_MODEL,
+                "Rewrite the last user message as one standalone question, using the earlier "
+                "exchange only to resolve references. Do not answer it. Reply with the question only.",
+                "\n".join(history[-6:]) + f"\nLAST MESSAGE: {question}")
+            print(f"(asking: {question})")
+        result = answer(root, question, strict=strict, model=model)
+        report(result)
+        history += [f"USER: {question}", f"ANSWER: {as_text(result)}"]
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("command", choices=["ask", "chat", "cards"])
+    parser.add_argument("question", nargs="?")
+    parser.add_argument("--root", default=".", help="project folder")
+    parser.add_argument("--loose", action="store_true",
+                        help="only check that quotes exist, not that claim numbers are in them")
+    parser.add_argument("--no-memory", action="store_true")
+    parser.add_argument("--model", default=ANSWER_MODEL,
+                        help="model that answers, for example claude-sonnet-5-6")
+    args = parser.parse_args()
+    if args.command == "cards":
+        cards, dropped = load_cards(Path(args.root).resolve())
+        for card in cards:
+            print(f"- {card['claim']}  [{card['quotes'][0]['file']}:{card['quotes'][0]['line']}]")
+        print(f"{len(cards)} fresh, {dropped} dropped as stale")
+    elif args.command == "chat":
+        chat(args.root, not args.loose, args.model)
+    elif not args.question:
+        parser.error("ask needs a question")
+    else:
+        report(answer(args.root, args.question, strict=not args.loose,
+                      memory=not args.no_memory, model=args.model))
+
+
+if __name__ == "__main__":
+    main()

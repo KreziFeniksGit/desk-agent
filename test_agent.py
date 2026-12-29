@@ -1,0 +1,390 @@
+"""Offline tests: the models are faked, so these cost nothing."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import agent
+import loop
+import scout
+
+CODE = "LIMIT = 11\n\n\ndef ok(n):\n    return n < LIMIT\n"
+
+
+def usage(cost=0.001):
+    return {"calls": 1, "turns": 1, "cost": cost, "input": 100, "output": 10}
+
+
+class Fake:
+    """Haiku points at app.py and at output lines; Opus gives the prepared replies."""
+
+    def __init__(self, *boss, output_lines="LINES: none", cost=0.001):
+        self.boss, self.output_lines, self.cost = list(boss), output_lines, cost
+        self.prompts, self.outputs = [], []
+
+    def __call__(self, model, system, prompt):
+        if system == scout.SYSTEM:
+            return "LINES: app.py:1-5", usage()
+        if system == agent.OUTPUT_SYSTEM:
+            self.outputs.append(prompt)
+            return self.output_lines, usage()
+        self.prompts.append(prompt)
+        return self.boss.pop(0), usage(self.cost)
+
+
+def edit(old, new, name="app.py"):
+    return f"EDIT: {name}\n@@OLD\n{old}\n@@NEW\n{new}\n@@END"
+
+
+class HelperTest(unittest.TestCase):
+    def test_the_job_goes_on_when_the_helper_does_not_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "app.py").write_text(CODE)
+            boss = Fake("CHECK: python\n@@NEW\nfor n in range(2000): print('line', n)\n@@END", "DONE: ok")
+
+            def llm(model, system, prompt):
+                if system in (scout.SYSTEM, agent.OUTPUT_SYSTEM):
+                    raise RuntimeError("overloaded")
+                return boss(model, system, prompt)
+            result = agent.run(folder, "x", llm=llm, confirm=lambda command: True)
+        self.assertTrue(result["finished"])
+        self.assertIn("did not answer (overloaded)", boss.prompts[0])
+        self.assertIn("app.py", boss.prompts[0])
+        self.assertIn("1| line 0", boss.prompts[1])
+        self.assertIn("2000| line 1999", boss.prompts[1])
+
+
+class AgentTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "project"
+        self.root.mkdir()
+        self.app = self.root / "app.py"
+        self.app.write_bytes(CODE.replace("\n", "\r\n").encode())
+        self.asked = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_agent(self, fake, allow=True, **kw):
+        def confirm(command):
+            self.asked.append(command)
+            return allow
+        return agent.run(self.root, "Make the limit 12", llm=fake, confirm=confirm, **kw)
+
+    def test_edit_keeps_line_endings_and_saves_the_original(self):
+        result = self.run_agent(Fake(edit("LIMIT = 11", "LIMIT = 12") + "\nDONE: changed"))
+        self.assertTrue(result["finished"])
+        self.assertEqual(self.app.read_bytes(), CODE.replace("11", "12").replace("\n", "\r\n").encode())
+        self.assertEqual((Path(result["backup"]) / "app.py").read_bytes(),
+                         CODE.replace("\n", "\r\n").encode())
+        self.assertEqual(result["edited"], ["app.py"])
+        self.assertEqual(self.asked, [])
+
+    def test_edit_keeps_a_byte_order_mark_and_a_missing_last_newline(self):
+        self.app.write_bytes("\ufeffa = 1\r\nb = 2".encode("utf-8"))
+        self.run_agent(Fake(edit("b = 2", "b = 3\nc = 4"), "DONE: ok"))
+        self.assertEqual(self.app.read_bytes(), "\ufeffa = 1\r\nb = 3\r\nc = 4".encode("utf-8"))
+
+    def test_protected_folders_cannot_be_reached_by_another_spelling(self):
+        files = agent.Files(self.root)
+        for name in (".GIT/config", ".git./config", "new.py::$DATA", ".Quotegate/x", ".env."):
+            self.assertIsNone(files.target(name), name)
+
+    def test_a_failed_model_call_still_reports_what_was_done(self):
+        fake = Fake(edit("LIMIT = 11", "LIMIT = 12"))  # no second reply prepared
+
+        def llm(model, system, prompt):
+            if system == agent.SYSTEM and not fake.boss:
+                raise RuntimeError("claude call failed: limit")
+            return fake(model, system, prompt)
+
+        result = self.run_agent(llm)
+        self.assertFalse(result["finished"])
+        self.assertIn("limit", result["report"])
+        self.assertEqual(result["edited"], ["app.py"])
+
+    def test_a_command_with_hidden_characters_is_not_offered(self):
+        self.run_agent(Fake("RUN: echo \u202e hi", "DONE: no"))
+        self.assertEqual(self.asked, [])
+
+    def test_line_numbers_copied_into_an_edit_are_dropped(self):
+        self.run_agent(Fake(edit("1| LIMIT = 11", "1| LIMIT = 12") + "\nDONE: changed"))
+        self.assertIn(b"LIMIT = 12\r\n", self.app.read_bytes())
+
+    def test_a_failed_edit_changes_nothing_and_blocks_done(self):
+        fake = Fake(edit("LIMIT = 1", "LIMIT = 12") + "\nDONE: changed", "DONE: could not")
+        result = self.run_agent(fake)
+        self.assertEqual(result["report"], "could not")
+        self.assertEqual(self.app.read_bytes(), CODE.replace("\n", "\r\n").encode())
+        self.assertIn("are not in the file as written", fake.prompts[1])
+        self.assertIn("DONE was ignored", fake.prompts[1])
+
+    def test_lines_that_occur_twice_are_not_edited(self):
+        self.app.write_text("a = 1\nb = 2\na = 1\n", encoding="utf-8")
+        fake = Fake(edit("a = 1", "a = 3"), "DONE: no")
+        self.run_agent(fake)
+        self.assertIn("occur 2 times", fake.prompts[1])
+
+    def test_nothing_outside_the_project_or_secret_is_written(self):
+        outside = self.root.parent / "outside.py"
+        fake = Fake("CREATE: ../outside.py\n@@NEW\nx\n@@END\nCREATE: .env\n@@NEW\nx\n@@END\n"
+                    "CREATE: .git/hooks/pre-commit\n@@NEW\nx\n@@END", "DONE: no")
+        self.run_agent(fake)
+        self.assertFalse(outside.exists())
+        self.assertFalse((self.root / ".env").exists())
+        self.assertFalse((self.root / ".git").exists())
+        self.assertEqual(fake.prompts[1].count("refused"), 6)  # the done-list and the results
+
+    def test_nobody_to_ask_means_the_command_is_not_run(self):
+        piped = mock.Mock(isatty=lambda: False)   # an app's open pipe: input() would wait for ever
+        with mock.patch("sys.stdin", piped), mock.patch("builtins.input", side_effect=AssertionError), \
+                mock.patch("builtins.print"):
+            self.assertFalse(agent.ask_user("echo hi"))
+
+    def test_a_command_the_user_refuses_does_not_run(self):
+        mark = self.root / "ran.txt"
+        fake = Fake(f"RUN: echo x > {mark.name}", "DONE: not run")
+        result = self.run_agent(fake, allow=False)
+        self.assertEqual(len(self.asked), 1)
+        self.assertFalse(mark.exists())
+        self.assertIn("the user did not allow it", result["log"][-1])
+
+    def test_done_waits_until_the_output_was_read(self):
+        fake = Fake(f'RUN: "{sys.executable}" -c "print(6*7)"\nDONE: it prints 41', "DONE: prints 42")
+        result = self.run_agent(fake)
+        self.assertEqual(result["report"], "prints 42")
+        self.assertIn("exit code 0\n42", fake.prompts[1])
+
+    def python(self, code):
+        return f'RUN: "{sys.executable}" -c "{code}"'
+
+    def check(self, code):
+        return f"CHECK: python\n@@NEW\n{code}\n@@END"
+
+    def test_a_check_script_imports_the_project_and_leaves_nothing_in_it(self):
+        fake = Fake(edit("LIMIT = 11", "LIMIT = 12") + "\n"
+                    + self.check("import app\nassert app.LIMIT == 12 and open('app.py')")
+                    + "\nDONE IF PASS: set to 12")
+        result = self.run_agent(fake)
+        self.assertEqual(result["steps"], 1, fake.prompts[-1])
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name != ".quotegate"], ["app.py"])
+        self.assertIn("import app\nassert", self.asked[0])  # the user sees the script
+
+    def test_a_failed_check_is_shown_and_can_be_run_again(self):
+        fake = Fake(self.check("import app\nassert app.LIMIT == 12"),
+                    edit("LIMIT = 11", "LIMIT = 12") + "\nCHECK: again\nDONE IF PASS: ok")
+        result = self.run_agent(fake)
+        self.assertEqual((result["finished"], result["steps"]), (True, 2))
+        self.assertIn("Your last CHECK script:\nimport app\n", fake.prompts[1])
+
+    def test_the_command_allowed_in_advance_runs_without_asking(self):
+        command = 'python -c "import app; assert app.LIMIT == 12"'
+        systems = []
+        fake = Fake(edit("LIMIT = 11", "LIMIT = 13") + f"\nRUN: {command}\nDONE IF PASS: ok",
+                    edit("LIMIT = 13", "LIMIT = 12") + f"\nRUN: {command}\nDONE IF PASS: ok")
+
+        def llm(model, system, prompt):
+            systems.append(system)
+            return fake(model, system, prompt)
+        result = agent.run(self.root, "Make the limit 12", llm=llm, confirm=None, allowed=command)
+        self.assertEqual((result["finished"], result["steps"]), (True, 2), fake.prompts[-1])
+        self.assertIn("AssertionError", fake.prompts[1])
+        self.assertIn(f"RUN: {command}\n", systems[-1])
+        self.assertIn("every other RUN", systems[-1])
+
+    def test_only_that_exact_command_is_allowed_in_advance(self):
+        command = "python -c pass"
+        others = (command + " & echo x>made.txt", command + " x", "echo x>made.txt")
+        for other in others:
+            with self.subTest(other), mock.patch.object(agent, "run_command") as ran:
+                fake = Fake(f"RUN: {other}\nDONE IF PASS: ok", self.check("pass"), "DONE: no")
+                agent.run(self.root, "x", llm=fake, confirm=None, allowed=command)
+                ran.assert_not_called()
+                self.assertIn(f"Allowed in advance: RUN: {command}", fake.prompts[1])
+        self.run_agent(Fake(f"RUN: {others[1]}", f"RUN: {command}", "DONE: no"), allow=False,
+                       allowed=command)
+        self.assertEqual(self.asked, [others[1]])  # with somebody there, others are still asked about
+
+    def test_a_test_command_that_can_hide_a_failure_is_refused(self):
+        for bad in ("pytest | more", "pytest & echo x", "", "  "):
+            with self.subTest(bad), mock.patch.object(sys, "argv", ["agent.py", "x", "--test", bad]), \
+                    mock.patch.object(sys, "stderr"), mock.patch.object(agent, "run") as ran:
+                self.assertRaises(SystemExit, agent.main)
+                ran.assert_not_called()
+
+    def test_a_check_edit_does_not_hide_why_it_stopped(self):
+        change = "CHECK: edit\n@@OLD\npass\n@@NEW\nimport app\n@@END"
+        result = self.run_agent(Fake(self.check("pass"), change), steps=2)
+        self.assertIn("the 2 steps ran out", result["report"])
+
+    def test_a_mistake_in_a_check_is_edited_and_run_again(self):
+        fix = "CHECK: edit\n@@OLD\nassert app.LIMIT == 99\n@@NEW\nassert app.LIMIT == 12\n@@END\n"
+        fake = Fake(edit("LIMIT = 11", "LIMIT = 12") + "\n"
+                    + self.check("import app\nassert app.LIMIT == 99") + "\nDONE IF PASS: ok",
+                    fix + "CHECK: again\nDONE IF PASS: ok")
+        result = self.run_agent(fake)
+        self.assertEqual((result["finished"], result["steps"]), (True, 2), fake.prompts[-1])
+        self.assertIn("LIMIT == 12", self.asked[-1])  # the user sees the changed script
+        self.assertEqual(result["edited"], ["app.py"])
+
+    def test_an_edited_check_proves_nothing_until_it_ran(self):
+        change = "CHECK: edit\n@@OLD\n{}\n@@NEW\npass\n@@END\n"
+        for second, why in ((change.format("import app"), "no command checked"),
+                            (change.format("import nothing") + "CHECK: again", "not every action")):
+            with self.subTest(why):
+                fake = Fake(self.check("import app\nassert app.LIMIT"), second + "\nDONE IF PASS: ok",
+                            "DONE: read it")
+                self.assertEqual(self.run_agent(fake)["report"], "read it")
+                self.assertIn(why, fake.prompts[2])
+        self.assertIn("Your last CHECK script:\nimport app", fake.prompts[2])  # to copy it right
+        fake = Fake(change.format("x"), "DONE: no")
+        self.run_agent(fake)
+        self.assertIn("no earlier CHECK", fake.prompts[1])
+
+    def test_a_check_that_cannot_run_says_why(self):
+        for first, why in (("CHECK: again", "no earlier CHECK"),
+                           ("CHECK: rm\n@@NEW\nx\n@@END", "it needs python or node"),
+                           (self.check("x = '\u202e'"), "hidden characters")):
+            with self.subTest(why):
+                fake = Fake(first + "\nDONE IF PASS: ok", "DONE: no")
+                self.assertEqual(self.run_agent(fake)["report"], "no")
+                self.assertIn(why, fake.prompts[1].split("RESULTS:")[1])
+        self.assertEqual(self.asked, [])
+
+    def test_edits_do_not_count_toward_the_limit(self):
+        many = [f"CREATE: f{n}.md\n@@NEW\nx\n@@END" for n in range(agent.MAX_ACTIONS + 5)]
+        result = self.run_agent(Fake("\n".join(many + [self.python("pass")]) + "\nDONE IF PASS: made"))
+        self.assertEqual((result["steps"], len(result["created"])), (1, len(many)))
+
+    def test_opus_is_told_when_nobody_can_allow_commands(self):
+        systems = []
+
+        def llm(model, system, prompt):
+            systems.append(system)
+            return ("LINES: none" if system == scout.SYSTEM else "DONE: untested"), usage()
+
+        agent.run(self.root, "x", llm=llm, confirm=None)
+        self.assertIn("Nobody can allow commands", systems[-1])
+
+    def test_done_if_pass_finishes_in_the_same_step(self):
+        result = self.run_agent(Fake(edit("LIMIT = 11", "LIMIT = 12") + "\n"
+                                     + self.python("import app; assert app.LIMIT == 12")
+                                     + "\nDONE IF PASS: set to 12"))
+        self.assertTrue(result["finished"])
+        self.assertEqual(result["steps"], 1)
+        self.assertTrue(result["report"].startswith("set to 12\n"))
+        self.assertIn("import app; assert", result["report"])
+
+    def test_done_if_pass_goes_on_when_something_is_not_proven(self):
+        good, change = self.python("pass"), edit("LIMIT = 11", "LIMIT = 12")
+        for first, reason in (
+                (self.python("raise SystemExit(3)") + "\n" + good, "did not pass"),
+                (edit("LIMIT = 99", "LIMIT = 12") + "\n" + good, "not every action"),
+                (good + "\n" + edit("LIMIT = 11", "LIMIT = 11  # max"), "after the last RUN"),
+                (self.check("assert False"), "did not pass"),
+                ("CREATE: new.md\n@@NEW\nx\n@@END", "no command"),
+                ("GREP: LIMIT\n" + good, "searched"),
+                (good + " | more", "hide a failure"),
+                ("\n".join([good] * (agent.MAX_ACTIONS + 1)), "not every action")):
+            with self.subTest(reason):
+                fake = Fake(first + "\nDONE IF PASS: it works", "DONE: read it")
+                result = self.run_agent(fake)
+                self.assertEqual(result["report"], "read it")
+                self.assertIn("DONE was ignored: ", fake.prompts[1])
+                self.assertIn(reason, fake.prompts[1])
+
+    def test_done_if_pass_needs_the_users_yes(self):
+        fake = Fake(self.python("pass") + "\nDONE IF PASS: it works", "DONE: not checked")
+        self.assertEqual(self.run_agent(fake, allow=False)["report"], "not checked")
+
+    def test_done_if_pass_without_actions_is_done(self):
+        result = self.run_agent(Fake(self.python("pass"), "DONE IF PASS: seen"))
+        self.assertEqual((result["report"], result["steps"]), ("seen", 2))
+
+    def test_which_commands_can_hide_a_failure(self):
+        for command in ("a | b", "a & b", "a || b"):
+            self.assertTrue(agent.hides_failure(command), command)
+        for command in ("a && b", "a > log 2>&1", 'python -c "a; b | c"'):
+            self.assertFalse(agent.hides_failure(command), command)
+
+    def test_long_output_is_picked_by_the_helper_and_keeps_its_end(self):
+        code = "for i in range(1, 401): print('line', i, 'x' * 20)"
+        fake = Fake(f'RUN: "{sys.executable}" -c "{code}"', "DONE: seen", output_lines="LINES: 7-8")
+        self.run_agent(fake)
+        shown = fake.prompts[1]
+        self.assertIn("7| line 7 ", shown)
+        self.assertIn("400| line 400 ", shown)
+        self.assertNotIn("100| line 100 ", shown)
+        self.assertEqual(len(fake.outputs), 1)
+
+    def test_a_command_that_runs_too_long_is_stopped(self):
+        code, _ = agent.run_command(f'"{sys.executable}" -c "import time; time.sleep(30)"',
+                                    self.root, seconds=1)
+        self.assertIsNone(code)
+
+    @staticmethod
+    def desk(prompt):
+        return prompt.split("YOUR DESK:")[1].split("RESULTS:")[0]
+
+    def test_the_desk_stays_and_shows_the_file_as_it_is_now(self):
+        fake = Fake(edit("LIMIT = 11", "# a\n# b\nLIMIT = 12"), "NOTE: nothing new", "DONE: ok")
+        self.run_agent(fake)
+        for prompt in fake.prompts[1:]:
+            self.assertIn("3| LIMIT = 12", self.desk(prompt))
+            self.assertIn("7|     return n < LIMIT", self.desk(prompt))
+            self.assertNotIn("LIMIT = 11", self.desk(prompt))
+
+    def test_grep_names_every_file_that_contains_the_text(self):
+        (self.root / "notes.md").write_text("The Limit is here.\n", encoding="utf-8")
+        fake = Fake("GREP: limit", "GREP: nowhere at all", "DONE: ok")
+        self.run_agent(fake)
+        self.assertIn("notes.md (1)", fake.prompts[1])
+        self.assertIn("app.py:1| LIMIT = 11", fake.prompts[1])
+        self.assertIn("no line contains it", fake.prompts[2])
+
+    def test_dropped_lines_leave_the_desk(self):
+        fake = Fake("DROP: app.py:1-3", "DROP: app.py", "DONE: ok")
+        self.run_agent(fake)
+        self.assertNotIn("LIMIT = 11", self.desk(fake.prompts[1]))
+        self.assertIn("5|     return n < LIMIT", self.desk(fake.prompts[1]))
+        self.assertIn("(empty)", self.desk(fake.prompts[2]))
+
+    def test_the_oldest_file_leaves_a_full_desk_and_too_much_is_cut(self):
+        for name in ("a.py", "b.py"):
+            (self.root / name).write_text("x = 1\n" * 100, encoding="utf-8")
+        project, desk = loop.Project(self.root), agent.Desk()
+        desk.add("a.py", 1, 100)
+        desk.add("b.py", 1, 100)
+        said = desk.trim(project, {"b.py"}, room=1500)
+        self.assertEqual(list(desk.held), ["b.py"])
+        self.assertIn("a.py:1-100", said[0])
+        said = desk.trim(project, {"b.py"}, room=300)
+        self.assertLessEqual(len(desk.text(project)), 300)
+        self.assertIn("no room", said[0])
+
+    def test_file_content_is_never_read_as_an_action(self):
+        actions, *_, done = agent.parse("CREATE: a.md\n@@NEW\nRUN: del *\nDONE: x\n@@END")
+        self.assertEqual([a[0] for a in actions], ["CREATE"])
+        self.assertIsNone(done)
+        actions, _, _, problems, *_ = agent.parse("CREATE: a.md\n@@NEW\nRUN: del *")
+        self.assertEqual(actions, [])
+        self.assertEqual(len(problems), 1)
+
+    def test_no_new_step_past_the_cost_limit(self):
+        result = self.run_agent(Fake("FIND: limit", "FIND: limit", cost=0.3), max_cost=0.5)
+        self.assertFalse(result["finished"])
+        self.assertEqual(result["steps"], 2)
+        self.assertIn("cost limit", result["report"])
+
+    def test_session_carries_to_the_next_task(self):
+        memory = loop.Memory(self.root.parent / "memory.json")
+        self.run_agent(Fake(edit("LIMIT = 11", "LIMIT = 12") + "\nDONE: set to 12"), session=memory)
+        fake = Fake("DONE: yes")
+        self.run_agent(fake, session=memory)
+        self.assertIn("A: set to 12", fake.prompts[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
