@@ -3,7 +3,6 @@
 Such a task works in its own copy of the project, outside it. What it changed is put into the
 project later, line by line, and only if the project did not change the same lines meanwhile.
 """
-import difflib
 import hashlib
 import os
 import shutil
@@ -78,8 +77,7 @@ def merge_lines(base, theirs, ours):
 
     def changes(data):
         new = data.split(b"\n")
-        opcodes = difflib.SequenceMatcher(None, old, new, False).get_opcodes()
-        return [(i1, i2, new[j1:j2]) for tag, i1, i2, j1, j2 in opcodes if tag != "equal"]
+        return [(i1, i2, new[j1:j2]) for tag, i1, i2, j1, j2 in q.line_changes(old, new) if tag != "equal"]
 
     kept, both = [], False
     # theirs comes first where both add at one place, and sorting keeps that order

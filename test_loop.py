@@ -1,9 +1,11 @@
 """Offline tests: the models are faked, so these cost nothing."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import agent
 import loop
 import quotegate as q
 import scout
@@ -389,6 +391,124 @@ class LoopTest(unittest.TestCase):
         loop.ask(self.root, "How many slots?", llm=fake)
         cards, _ = q.load_cards(self.root)
         self.assertEqual(cards[0]["quotes"][0]["line"], 3)
+
+
+class Reload(unittest.TestCase):
+    """A project read again takes what has not changed from the one before."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "a.h").write_text(HEADER, encoding="utf-8")
+        (self.root / "long.py").write_text(
+            "".join(f"def part{i}(value):\n    return value\n\n" for i in range(100)), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def state(self, project):
+        return ([(c["id"], c["file"], c["start"], c["end"], c["text"], c["names"]) for c in project.chunks],
+                project.files, project.constants, project.functions,
+                [c["id"] for c in project.index.rank("part value slots", 20)])
+
+    def test_after_changes_it_equals_a_fresh_read(self):
+        project = loop.Project(self.root)
+        project.index
+        path = self.root / "long.py"
+        for at, new in ((0, ["SPEED = 1"]), (150, ["def added(value):", "    pass"]), (299, [])):
+            lines = path.read_text(encoding="utf-8").split("\n")
+            lines[at:at + 1] = new
+            path.write_text("\n".join(lines), encoding="utf-8")
+            project = loop.Project(self.root, project)
+            self.assertEqual(self.state(project), self.state(loop.Project(self.root)))
+        (self.root / "new.py").write_text("LIMIT = 2\n", encoding="utf-8")
+        (self.root / "a.h").unlink()
+        project = loop.Project(self.root, project)
+        self.assertEqual(self.state(project), self.state(loop.Project(self.root)))
+
+    def test_a_change_that_keeps_size_and_time_is_seen(self):
+        path = self.root / "a.h"
+        before, stat = loop.Project(self.root), path.stat()
+        path.write_bytes(path.read_bytes().replace(b"11", b"12"))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertEqual(loop.Project(self.root, before).files["a.h"][0], "#define SLOTS 12")
+
+    def test_skipped_folders_are_not_entered(self):
+        (self.root / "node_modules" / "x").mkdir(parents=True)
+        (self.root / "node_modules" / "x" / "index.js").write_text("const a = 1;\n", encoding="utf-8")
+        self.assertEqual(sorted(path.name for path in q.walk(self.root)), ["a.h", "long.py"])
+
+
+class BigFilePieces(unittest.TestCase):
+    """In a big file the lines say where a piece ends, so a change does not move all that follow."""
+
+    lines = [f"INSERT INTO t VALUES ({i}, 'row {i * 7919 % 10007}');" for i in range(20_000)]
+
+    def test_the_pieces_cover_every_line(self):
+        for lines in (self.lines, ["same"] * 1000, [""], ["one", "two"]):
+            spans = q.cuts(lines, True)
+            self.assertEqual(spans[0][0], 0)
+            self.assertEqual(spans[-1][1], len(lines))
+            for (start, end), (after, _) in zip(spans, spans[1:]):
+                self.assertTrue(start < after <= end)
+                self.assertLessEqual(end - start, q.CHUNK_LINES + q.CHUNK_OVERLAP + 10)
+
+    def test_an_added_line_changes_only_the_pieces_near_it(self):
+        texts = {"\n".join(self.lines[a:b]) for a, b in q.cuts(self.lines, True)}
+        changed = self.lines[:100] + ["added"] + self.lines[100:]
+        new = [text for text in ("\n".join(changed[a:b]) for a, b in q.cuts(changed, True))
+               if text not in texts]
+        self.assertLess(len(new), 5)
+
+    def test_a_reload_of_a_big_file_equals_a_fresh_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, lines = root / "data.py", ["def kept(value):", "    return value"] + self.lines
+            path.write_text("\n".join(lines), encoding="utf-8")
+            self.assertGreater(path.stat().st_size, q.BIG_FILE_BYTES)
+            before = loop.Project(root)
+            lines[5000:5000] = ["def added(value):", "    return value", "LIMIT = 3"]
+            path.write_text("\n".join(lines), encoding="utf-8")
+            after, fresh = loop.Project(root, before), loop.Project(root)
+            self.assertEqual(after.chunks, [dict(c, memo=after.chunks[i]["memo"])
+                                            for i, c in enumerate(fresh.chunks)])
+            self.assertEqual((after.functions, after.constants), (fresh.functions, fresh.constants))
+            self.assertIn("added", after.functions)
+            self.assertIn("LIMIT", after.constants)
+
+
+class BigFileShare(unittest.TestCase):
+    """A big generated file must not take every place in a search."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        row = "INSERT INTO users VALUES ('load user name');\n"
+        (self.root / "data.sql").write_text(row * (q.BIG_FILE_BYTES // len(row) + 1), encoding="utf-8")
+        for n in range(9):
+            (self.root / f"z{n}.py").write_text(f"def load_user_{n}(name):\n    return name\n",
+                                                encoding="utf-8")
+        self.project = loop.Project(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_it_gets_two_of_ten_places(self):
+        files = [c["file"] for c in self.project.index.rank("load user name", 10)]
+        self.assertEqual(files.count("data.sql"), 2)
+        self.assertEqual(len(files), 10)
+        self.assertEqual([c["file"] for c in q.rank(self.project.chunks, "load user name", 10)].count(
+            "data.sql"), 2)
+
+    def test_it_fills_the_places_nobody_else_wants(self):
+        self.assertEqual(len(self.project.index.rank("insert into values", 10)), 10)
+
+    def test_a_text_search_still_reaches_the_other_files(self):
+        shown, total = scout.code_search(self.project, "GREP", "user")
+        self.assertGreater(total, 60)
+        self.assertEqual({line.split(":")[0] for line in shown if ".py:" in line},
+                         {f"z{n}.py" for n in range(9)})
+        self.assertIn("z8.py:1|", agent.grep(self.project, "user"))
 
 
 if __name__ == "__main__":

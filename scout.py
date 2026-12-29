@@ -8,7 +8,7 @@ matched all come from code.
 import fnmatch
 import math
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import PurePosixPath
 
 import quotegate as q
@@ -48,28 +48,30 @@ DEFINES = re.compile(r"^\s*(?:(?:async\s+)?def|class)\s+\w+")
 
 
 class Index:
-    """BM25 over the chunks, built once, so a big project can be searched quickly."""
+    """BM25 over the chunks. The words of a chunk are counted once and stay with it while its lines do."""
 
     def __init__(self, chunks):
-        self.chunks, self.postings, self.lengths = chunks, defaultdict(list), []
-        for i, chunk in enumerate(chunks):
-            counts = Counter(q.words(chunk["file"] + "\n" + chunk["text"]))
-            self.lengths.append(sum(counts.values()))
-            for term, n in counts.items():
-                self.postings[term].append((i, n))
+        self.chunks, self.counts, self.lengths = chunks, [], []
+        for chunk in chunks:
+            memo = chunk.get("memo", {})
+            if "counts" not in memo:
+                counts = Counter(q.words(chunk["file"] + "\n" + chunk["text"]))
+                memo["counts"], memo["length"] = counts, sum(counts.values())
+            self.counts.append(memo["counts"])
+            self.lengths.append(memo["length"])
         self.average = sum(self.lengths) / max(1, len(self.lengths))
 
     def rank(self, query, top):
         scores = Counter()
         for term in set(q.words(query)):
-            docs = self.postings.get(term, [])
+            docs = [(i, counts[term]) for i, counts in enumerate(self.counts) if term in counts]
             if not docs:
                 continue
             idf = math.log(1 + (len(self.chunks) - len(docs) + 0.5) / (len(docs) + 0.5))
             for i, tf in docs:
                 norm = 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average)
                 scores[i] += idf * tf * 2.2 / (tf + norm)
-        return [self.chunks[i] for i, _ in scores.most_common(top)]
+        return q.share((self.chunks[i] for i, _ in scores.most_common()), q.big_chunk, top)
 
 
 def clean_path(text):
@@ -91,21 +93,23 @@ def code_search(project, kind, argument):
             pattern = re.compile(argument.strip("`"))
         except re.error:
             pattern = re.compile(re.escape(argument))
-        found = [f"{rel}:{n}| {line.strip()[:160]}" for rel, lines in project.files.items()
-                 for n, line in enumerate(lines, 1) if pattern.search(line)]
-        limit = 60
+        hits = [(rel, n, line) for rel, lines in project.files.items()
+                for n, line in enumerate(lines, 1) if pattern.search(line)]
+        total, limit = len(hits), 60
+        found = [f"{rel}:{n}| {line.strip()[:160]}"
+                 for rel, n, line in q.share(hits, lambda hit: project.big_file(hit[0]), limit)]
     elif kind == "FILES":
         glob = clean_path(argument)
         found = [rel for rel in project.files
                  if fnmatch.fnmatch(rel, glob) or fnmatch.fnmatch(PurePosixPath(rel).name, glob)]
-        limit = 80
+        total, limit = len(found), 80
     else:  # OUTLINE
         rel = clean_path(argument)
         found = [f"{n}| {line.rstrip()[:120]}" for n, line in enumerate(project.files.get(rel, []), 1)
                  if DEFINES.match(line)]
-        limit = len(found)
-    shown = found[:limit] + (["(more matches not shown)"] if len(found) > limit else [])
-    return shown, len(found)
+        total = limit = len(found)
+    shown = found[:limit] + (["(more matches not shown)"] if total > limit else [])
+    return shown, total
 
 
 def run(project, index, kind, argument):

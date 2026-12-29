@@ -20,7 +20,6 @@ exact command runs whenever the agent asks for it. Files are changed without ask
 originals are copied to .quotegate/backup in the project first.
 """
 import argparse
-import difflib
 import os
 import re
 import signal
@@ -413,7 +412,7 @@ class Desk:
             if old == new:
                 continue
             have, now = self.held[rel], set()
-            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, False).get_opcodes():
+            for tag, i1, i2, j1, j2 in q.line_changes(old, new):
                 if tag == "equal":
                     now.update(j1 + n - i1 for n in have if i1 < n <= i2)
                 elif any(i1 <= n <= i2 + 1 for n in have):  # the change touches what is held
@@ -501,10 +500,11 @@ def grep(project, text):
     if not wanted or not hits:
         return "no line contains it"
     parts = ["in " + ", ".join(f"{rel} ({len(numbers)})" for rel, numbers in hits.items())]
+    found = [(rel, n) for rel, numbers in hits.items() for n in numbers]
     lines = [f"{rel}:{n}| {project.files[rel][n - 1].strip()[:OUTPUT_LINE]}"
-             for rel, numbers in hits.items() for n in numbers]
-    if len(lines) > GREP_LINES:
-        lines = lines[:GREP_LINES] + [f"({len(lines) - GREP_LINES} more lines not listed)"]
+             for rel, n in q.share(found, lambda hit: project.big_file(hit[0]), GREP_LINES)]
+    if len(found) > GREP_LINES:
+        lines.append(f"({len(found) - GREP_LINES} more lines not listed)")
     return "\n".join(parts + lines)
 
 
@@ -588,7 +588,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
     results = ""
 
     def reload():
-        now = loop.Project(files.root)
+        now = loop.Project(files.root, project)
         desk.follow(project.files, now.files)
         return now
 

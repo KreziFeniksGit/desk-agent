@@ -14,6 +14,7 @@ cards, so Haiku can find them again for a later question.
 --session: what Opus wrote down is carried from one question to the next.
 """
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -26,6 +27,7 @@ WORKER_MODEL = "claude-haiku-5-5"
 BOSS_MODEL = "claude-opus-5-6"
 MAX_STEPS = 4
 MAX_FINDS = 3
+LOOK_AHEAD = 20             # lines below a definition that are read to tell what it is
 MAX_RANGE = 30              # lines per range Haiku points at, or Opus keeps
 MAX_SHOW = 150              # lines per range Opus asks for itself
 RESULT_CHARS = 6000         # file text Opus gets per step
@@ -198,25 +200,68 @@ class Memory:
 
 
 class Project:
-    """The files, read once, with an index of where constants and functions are defined."""
+    """The files, with an index of where constants and functions are defined."""
 
-    def __init__(self, root):
+    def __init__(self, root, before=None):
+        """before: this project as it was a moment ago. What has not changed since is taken from it."""
         self.root = Path(root).resolve()
-        self.chunks = q.build_chunks(self.root)
-        self.files = {rel: q.read_text(path).split("\n") for rel, path in q.project_files(self.root)}
+        old = before.kept if before and before.root == self.root else {}
+        self.kept, self.files, self.chunks = {}, {}, []
         self.constants, self.functions, self.skipped, self._index = {}, {}, None, None
-        for rel, lines in self.files.items():
-            for number, line in enumerate(lines, 1):
-                constant = CONSTANT.match(line)
-                if not constant and Path(rel).suffix.lower() not in NOT_CODE | C_FAMILY:
-                    constant = UPPER.match(line)
-                if constant:
-                    name = next(filter(None, constant.groups()))
-                    self.constants.setdefault(name, []).append((rel, number))
-                    continue
-                name = self.defined_name(Path(rel).suffix.lower(), lines, number - 1)
-                if name:
-                    self.functions.setdefault(name, []).append((rel, number))
+        self.big = set()         # files over q.BIG_FILE_BYTES
+        for rel, path in q.project_files(self.root):
+            raw = path.read_bytes()
+            digest, known = hashlib.sha256(raw).digest(), old.get(rel)
+            if not known or known["digest"] != digest:  # the content decides, not the file's time
+                known = self.read(rel, raw, digest, known)
+            self.kept[rel], self.files[rel] = known, known["lines"]
+            big = {"big": True} if len(raw) > q.BIG_FILE_BYTES else {}
+            if big:
+                self.big.add(rel)
+            for start, piece in known["pieces"]:
+                chunk = piece["chunk"]
+                self.chunks.append(dict(chunk, id=len(self.chunks) + 1, start=start + 1,
+                                        end=start + chunk["end"] - chunk["start"] + 1, **big))
+                for kind, name, at in piece["defines"]:
+                    table = self.constants if kind == "constant" else self.functions
+                    table.setdefault(name, []).append((rel, start + at + 1))
+
+    def big_file(self, rel):
+        return rel if rel in self.big else None
+
+    @classmethod
+    def read(cls, rel, raw, digest, known):
+        """What is kept of one file. A piece whose lines are as before is not worked out again."""
+        lines = q.decode(raw).split("\n")
+        before = {piece["key"]: piece for _, piece in known["pieces"]} if known else {}
+        spans, pieces = q.cuts(lines, len(raw) > q.BIG_FILE_BYTES), []
+        for i, (start, end) in enumerate(spans):
+            # the lines no later piece has; to tell whether one starts a function, code looks further
+            own = (spans[i + 1][0] if i + 1 < len(spans) else len(lines)) - start
+            seen = lines[start:max(end, start + own + LOOK_AHEAD)]
+            key = (hashlib.sha256("\n".join(seen).encode("utf-8")).digest(), end - start, own)
+            piece = before.get(key)
+            if not piece:
+                chunk = dict(q.chunk(rel, seen, 0, end - start), memo={})
+                piece = {"key": key, "chunk": chunk, "defines": cls.defines(rel, seen, own)}
+            pieces.append((start, piece))
+        return {"digest": digest, "lines": lines, "pieces": pieces}
+
+    @classmethod
+    def defines(cls, rel, lines, own):
+        """(constant or function, name, line from 0) for the definitions in the first `own` lines."""
+        suffix, found = Path(rel).suffix.lower(), []
+        for at in range(own):
+            constant = CONSTANT.match(lines[at])
+            if not constant and suffix not in NOT_CODE | C_FAMILY:
+                constant = UPPER.match(lines[at])
+            if constant:
+                found.append(("constant", next(filter(None, constant.groups())), at))
+                continue
+            name = cls.defined_name(suffix, lines, at)
+            if name:
+                found.append(("function", name, at))
+        return found
 
     @classmethod
     def defined_name(cls, suffix, lines, at):
@@ -255,9 +300,8 @@ class Project:
         """How many code files were left out: too large, or named like a secret."""
         if self.skipped is None:
             self.skipped = sum(
-                1 for path in self.root.rglob("*")
+                1 for path in q.walk(self.root)
                 if path.suffix.lower() in q.EXTENSIONS - NOT_CODE and path.is_file()
-                and not q.SKIP_DIRS.intersection(path.relative_to(self.root).parts)
                 and path.relative_to(self.root).as_posix() not in self.files)
         return self.skipped
 

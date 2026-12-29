@@ -5,6 +5,7 @@ quote the files. Plain code checks every quote before you see it or it is saved.
 Uses the `claude` CLI and its existing login. Standard library only.
 """
 import argparse
+import difflib
 import hashlib
 import json
 import math
@@ -14,7 +15,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
+import zlib
+from collections import Counter, deque
 from pathlib import Path
 
 SELECTOR_MODEL = "claude-haiku-5-5"
@@ -22,7 +24,10 @@ ANSWER_MODEL = "claude-opus-5-6"
 CHUNK_LINES = 60
 CHUNK_OVERLAP = 8
 BUDGET_CHARS = 40_000          # excerpt text per Opus call, about 10k tokens
-MAX_FILE_BYTES = 100_000
+MAX_FILE_BYTES = 20_000_000    # larger files are not read
+BIG_FILE_BYTES = 500_000       # above this a file is mostly generated: it gets few places in a search,
+END_NEAR = 24                  # and its pieces end where no line this near has a lower checksum
+LONG_DIFF_LINES = 4000         # line_changes takes its shortcut above this
 MIN_QUOTE_CHARS = 12
 STATE_DIR = ".quotegate"
 EXTENSIONS = {".c", ".cc", ".cpp", ".h", ".hpp", ".ino", ".py", ".js", ".ts", ".tsx", ".jsx",
@@ -60,22 +65,51 @@ Rules:
 
 # ---------------------------------------------------------------- project files
 
+def decode(raw):
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def read_text(path):
-    return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    return decode(path.read_bytes())
 
 
 def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def line_changes(old, new):
+    """difflib's opcodes between two lists of lines. Its exact matching takes minutes on a long file full of
+    lines like "}", so a long file is matched only between its first and last changed line, and a long
+    stretch there with difflib's shortcut: the result still turns old into new, at worst in bigger pieces."""
+    if len(old) + len(new) <= LONG_DIFF_LINES:
+        return difflib.SequenceMatcher(None, old, new, False).get_opcodes()
+    short, head, tail = min(len(old), len(new)), 0, 0
+    while head < short and old[head] == new[head]:
+        head += 1
+    while tail < short - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    a, b = old[head:len(old) - tail], new[head:len(new) - tail]
+    middle = difflib.SequenceMatcher(None, a, b, len(a) + len(b) > LONG_DIFF_LINES).get_opcodes()
+    return ([("equal", 0, head, 0, head)]
+            + [(tag, i1 + head, i2 + head, j1 + head, j2 + head) for tag, i1, i2, j1, j2 in middle]
+            + [("equal", len(old) - tail, len(old), len(new) - tail, len(new))])
+
+
+def walk(root):
+    """Every file below root, in path order, without going into the folders that are skipped."""
+    found = []
+    for folder, names, files in os.walk(root):
+        names[:] = [name for name in names if name not in SKIP_DIRS]
+        found += [Path(folder) / name for name in files]
+    return sorted(found)
+
+
 def project_files(root):
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if (not path.is_file() or path.suffix.lower() not in EXTENSIONS
-                or SKIP_DIRS.intersection(rel.parts) or SECRET_NAMES.search(path.name)
-                or path.stat().st_size > MAX_FILE_BYTES):
+    for path in walk(root):
+        if (path.suffix.lower() not in EXTENSIONS or SECRET_NAMES.search(path.name)
+                or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES):
             continue
-        yield rel.as_posix(), path
+        yield path.relative_to(root).as_posix(), path
 
 
 DEFINITION = re.compile(
@@ -83,18 +117,77 @@ DEFINITION = re.compile(
     r"[A-Za-z_][\w\s\*:<>,&\[\]]*?\b(\w+)\s*\([^;]*$|#{1,4}\s+(.{3,60}))", re.M)
 
 
+def cuts(lines, big=False):
+    """Where the pieces of a file start and end, counted from 0.
+
+    A file is cut every so many lines. In a big one that would move every piece below an added line,
+    and each would have to be worked out again. There the lines themselves say where a piece ends, so
+    a change moves only the ends near it.
+    """
+    step = CHUNK_LINES - CHUNK_OVERLAP
+    if not big:
+        return [(start, min(len(lines), start + CHUNK_LINES))
+                for start in range(0, max(1, len(lines) - CHUNK_OVERLAP), step)]
+    sums = [zlib.crc32("\n".join(lines[i:i + 3]).encode("utf-8")) for i in range(len(lines))]
+    ends, low = [], deque()  # low: the lines of the window whose sum no later line is under
+    for i in range(len(lines) + END_NEAR):
+        if i < len(lines):
+            while low and sums[low[-1]] > sums[i]:
+                low.pop()
+            low.append(i)
+        middle = i - END_NEAR
+        if middle >= 0:
+            while low[0] < middle - END_NEAR:
+                low.popleft()
+            if low[0] == middle:
+                ends.append(middle + 1)
+    spans, start = [], 0
+    for end in ends + [len(lines)]:
+        while end - start > CHUNK_LINES + 10:  # no line said so for a long stretch
+            spans.append((start, start + CHUNK_LINES + CHUNK_OVERLAP))
+            start += CHUNK_LINES
+        if end > start:
+            spans.append((start, min(len(lines), end + CHUNK_OVERLAP)))
+            start = end
+    return spans
+
+
+def chunk(rel, lines, start, end):
+    """One piece of a file, without its number."""
+    text = "\n".join(lines[start:end])
+    names = [next(g for g in m.groups() if g) for m in DEFINITION.finditer(text)]
+    return {"file": rel, "start": start + 1, "end": end, "text": text,
+            "names": list(dict.fromkeys(names))[:8]}
+
+
 def build_chunks(root):
     chunks = []
     for rel, path in project_files(root):
         lines = read_text(path).split("\n")
-        step = CHUNK_LINES - CHUNK_OVERLAP
-        for start in range(0, max(1, len(lines) - CHUNK_OVERLAP), step):
-            text = "\n".join(lines[start:start + CHUNK_LINES])
-            names = [next(g for g in m.groups() if g) for m in DEFINITION.finditer(text)]
-            chunks.append({"id": len(chunks) + 1, "file": rel, "start": start + 1,
-                           "end": min(len(lines), start + CHUNK_LINES), "text": text,
-                           "names": list(dict.fromkeys(names))[:8]})
+        big = {"big": True} if path.stat().st_size > BIG_FILE_BYTES else {}
+        for start, end in cuts(lines, bool(big)):
+            chunks.append(dict(chunk(rel, lines, start, end), id=len(chunks) + 1, **big))
     return chunks
+
+
+def share(items, big_file, top):
+    """The first `top` items, in their order. While others want the places, one big file gets a fifth
+    of them at most (two at least). big_file(item) names the item's file if it is big, else None."""
+    taken, over, count = [], [], Counter()
+    for at, item in enumerate(items):
+        if len(taken) == top:
+            break
+        name = big_file(item)
+        if name is not None and count[name] >= max(2, top // 5):
+            over.append((at, item))
+            continue
+        count[name] += 1
+        taken.append((at, item))
+    return [item for _, item in sorted(taken + over[:top - len(taken)], key=lambda pair: pair[0])]
+
+
+def big_chunk(c):
+    return c["file"] if c.get("big") else None
 
 
 # ---------------------------------------------------------------- retrieval
@@ -123,7 +216,7 @@ def rank(chunks, query, top):
             tf = d[term]
             scores[i] += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * sum(d.values()) / avg))
     order = sorted(range(len(docs)), key=lambda i: -scores[i])
-    return [chunks[i] for i in order[:top] if scores[i] > 0]
+    return share((chunks[i] for i in order if scores[i] > 0), big_chunk, top)
 
 
 def selector_prompt(question, chunks, cards, shown_ids):

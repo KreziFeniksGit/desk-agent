@@ -188,7 +188,10 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 
 - Measured on small and medium Python programs and a few tasks in one project. Large codebases and
   other languages are not measured.
-- It reads text source files up to 100 KB each.
+- It reads text source files up to 20 MB each. A file over 500 KB (usually data, a lock file or a
+  bundle) gets few places in a search. Reading a big file the first time takes about a second per MB
+  on a desktop PC; after an edit only the changed part is worked out again. Very long lines, as in
+  minified code, do not fit in a search result.
 - One task at a time in the project folder itself; more only with `--parallel`, which has had one
   small trial with real models.
 - Only Windows has been used. The tests also run on macOS and Linux in GitHub Actions, but nobody has

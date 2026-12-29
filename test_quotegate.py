@@ -107,5 +107,25 @@ class MemoryAndPipeline(unittest.TestCase):
         self.assertEqual((cards, dropped), ([], 1))
 
 
+class BigFiles(unittest.TestCase):
+    def test_files_up_to_the_limit_are_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, size in (("big.py", 200_000), ("generated.json", q.MAX_FILE_BYTES + 1)):
+                (Path(tmp) / name).write_text("x" * size, encoding="utf-8")
+            self.assertEqual([rel for rel, _ in q.project_files(Path(tmp))], ["big.py"])
+
+    def test_a_long_file_is_lined_up_around_its_changes(self):
+        old = [line for i in range(3000) for line in (f"def f{i}():", "    {", "    }", "")]
+        new = list(old)
+        for at in (9000, 5000, 1000):  # from the end, so the earlier places stay put
+            new[at:at + 1] = ["added", "    }"]
+        rebuilt, taken = [], 0
+        for tag, i1, i2, j1, j2 in q.line_changes(old, new):
+            rebuilt += old[i1:i2] if tag == "equal" else new[j1:j2]
+            taken += 0 if tag == "equal" else i2 - i1
+        self.assertEqual(rebuilt, new)
+        self.assertLess(taken, 10)
+
+
 if __name__ == "__main__":
     unittest.main()
