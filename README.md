@@ -191,8 +191,8 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 - It reads text source files up to 100 KB each.
 - One task at a time in the project folder itself; more only with `--parallel`, which has had one
   small trial with real models.
-- Only Windows has been used. The tests and the code are meant to work on macOS and Linux, but
-  nobody has run them there.
+- Only Windows has been used. The tests also run on macOS and Linux in GitHub Actions, but nobody has
+  used the agent there.
 - Typing `/desk-agent` has been tried once, from the Claude Code command line on a toy project, not
   in the desktop app.
 

@@ -9,7 +9,7 @@ beyond that is news to us.
    [benchmark](bench/README.md) say?
 2. **Other services**: opencode, an API key (OpenAI, Gemini, Qwen, DeepSeek, OpenRouter, Anthropic),
    local models through Ollama or LM Studio. Which pair works, and which is too weak?
-3. **macOS and Linux.** Run `python -m unittest discover` and say what fails.
+3. **macOS and Linux.** Use the agent there on a real task and say what fails.
 4. **Repeat runs** of the benchmarks with Claude, and new ones. Apart from Commit0, our numbers
    mostly come from one run each.
 5. **Real projects.** Larger codebases, other languages. Where did it miss something or waste
