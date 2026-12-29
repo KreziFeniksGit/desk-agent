@@ -10,7 +10,8 @@ beyond that is news to us.
 2. **Other services**: opencode, an API key (OpenAI, Gemini, Qwen, DeepSeek, OpenRouter, Anthropic),
    local models through Ollama or LM Studio. Which pair works, and which is too weak?
 3. **macOS and Linux.** Run `python -m unittest discover` and say what fails.
-4. **Repeat runs** of the benchmark with Claude. Our numbers mostly come from one run each.
+4. **Repeat runs** of the benchmarks with Claude, and new ones. Apart from Commit0, our numbers
+   mostly come from one run each.
 5. **Real projects.** Larger codebases, other languages. Where did it miss something or waste
    calls?
 

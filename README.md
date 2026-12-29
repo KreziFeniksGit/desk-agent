@@ -5,6 +5,9 @@ A coding agent that keeps the strong model's context small, so long work on a pr
 You give it a task. It does the work without loading your project into your chat, tells you which
 files it changed, and can undo them.
 
+**In our tests of single tasks it cost 1.4 to 3 times less than plain Claude Code and passed the same
+checks, though it was often slower.** [Benchmark results and their limits](#benchmark-results).
+
 **Status: early.** Built for and measured in **Claude Code** with Claude Opus and Claude Haiku.
 Connections to Codex, opencode, API keys and local models are there but **have never talked to the
 real service**. [Test reports are very welcome.](CONTRIBUTING.md)
@@ -22,14 +25,44 @@ fixed size) and the result of its last actions. It writes down what it needs to 
 searcher finds the rest. Ordinary code, not a model, copies lines from your files and applies the
 edits.
 
-## Does it save anything?
+## Benchmark results
 
-On 17 stages of growing three programs, with Opus and Haiku, the newest version cost **about 35%
-less** than plain Claude Code on Opus (at API prices) and passed slightly fewer tests: 528 against
-532 and 533 of 566. That is one run. Earlier versions ranged from about the same price to 18%
-cheaper. The full numbers and their limits are in [RESULTS.md](RESULTS.md).
+Claude Opus + Claude Haiku against plain Claude Code on Opus, in US dollars at API prices.
 
-It is not cheaper at everything, and the chat you start it from costs something too.
+On [Commit0](https://github.com/commit-0/commit0), where six public libraries have their function
+bodies removed and both sides write them again, three runs each:
+
+| library | desk-agent | plain Claude Code | times cheaper | tests passed, both sides |
+|---|---:|---:|---:|---|
+| `cachetools` | **$0.22** | $0.55 | 2.5 | 215 of 215 |
+| `voluptuous` | **$0.83** | $1.76 | 2.1 | 148 of 148 |
+| `tinydb` | **$0.61** | $1.13 | 1.9 | 201 of 201 |
+| `wcwidth` | **$0.38** | $0.61 | 1.6 | 38 of 38 |
+| `simpy` | **$0.75** | $1.08 | 1.4 | 137 of 137 |
+| `deprecated` | **$0.28** | $0.39 | 1.4 | 169 of 176 |
+| **all six** | **$3.06** | $5.51 | 1.8 | 908 of 915 |
+
+Costs are the mean of three runs. desk-agent took about 30% longer. Both models have very likely seen
+these popular libraries in training. [The setup and every run](RESULTS.md).
+
+Our own tasks:
+
+| task | desk-agent | plain Claude Code | times cheaper | how well |
+|---|---:|---:|---:|---|
+| a small feature with tests | **$0.10** | $0.20 | 2.0 | both passed all tests |
+| four small bugs in a 297-file project, total | **$0.66** | $1.76 | 2.7 | both passed every check |
+| two new features in the same project | **$0.83** | $2.46 | 3.0 | both passed 32 of 32 checks |
+| 17 stages of growing three programs | **$5.03** | $7.72 to $7.78 | 1.5 | 528 against 532 and 533 of 566 final tests |
+
+The two-feature task was run more often: desk-agent cost $0.82 to $1.19 in six runs, plain Claude
+Code $2.06 and $2.46 in two.
+
+**Read these with care.** The samples are small, and most numbers in the second table are one run.
+There the agent was also improved while we were looking at some of the tasks, which flatters it, and
+it has changed since. The 297-file project is private, so those two rows cannot be rerun by others.
+The last row compares against plain runs made earlier, and earlier versions of the agent ranged there
+from 1% dearer to 18% cheaper. It is not cheaper at everything, and the chat you start it from costs
+something too. Details are in [RESULTS.md](RESULTS.md).
 
 ## Start here
 
@@ -63,7 +96,8 @@ python agent.py --root path/to/project --undo
 
 ### Several tasks at once
 
-New, and tested with stand-in models only.
+New. Tried with real models on a toy project only: two pairs of tasks, one pair adding to the same
+file, merged and passed the tests.
 
 ```
 python agent.py "add dark mode" --root path/to/project --parallel
@@ -75,7 +109,8 @@ python agent.py --merge --root path/to/project --test "python -m unittest"
   (`DESK_AGENT_COPIES` changes where). The project does not change until you merge.
 - **`--merge`** puts finished tasks into the project, oldest first, or one with `--job ID`. Changes to
   different lines of a file are combined. If two changed the same or neighbouring lines, nothing of
-  the later task is merged and it says which file. `--diff` shows a task before the merge, `--undo`
+  the later task is merged and it says which file. Where both only added lines at the same place,
+  both are kept and it asks you to look at that file. `--diff` shows a task before the merge, `--undo`
   takes it back after, `--discard --job ID` throws it away unmerged.
 - **Warnings:** a task is told when a file it is looking at has been changed by another one, so it
   keeps its edits small. It is a note, not a lock: nobody waits and nobody is blocked.
@@ -142,12 +177,12 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 - Measured on small and medium Python programs and a few tasks in one project. Large codebases and
   other languages are not measured.
 - It reads text source files up to 100 KB each.
-- One task at a time in the project folder itself; more only with `--parallel`, which has not been
-  run with real models.
+- One task at a time in the project folder itself; more only with `--parallel`, which has had one
+  small trial with real models.
 - Only Windows has been used. The tests and the code are meant to work on macOS and Linux, but
   nobody has run them there.
-- The steps of `/desk-agent` were followed by hand from a chat; typing the command itself has not
-  been tried.
+- Typing `/desk-agent` has been tried once, from the Claude Code command line on a toy project, not
+  in the desktop app.
 
 ## Also in here
 

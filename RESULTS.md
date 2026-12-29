@@ -2,7 +2,44 @@
 
 All of it with Claude Opus 5.6 (thinker, medium effort) and Claude Haiku 5.5 (searcher) through
 Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
-These are small samples: most numbers are one run.
+These are small samples: apart from the first table, most numbers are one run.
+
+## Commit0: six public libraries, three runs each
+
+[Commit0](https://github.com/commit-0/commit0) takes real Python libraries, empties the bodies of
+their functions and asks for them to be written again. The library's own tests say how well it went.
+Each side got a fresh copy of the `commit0_combined` branch without its git history, so without the
+original code, and the same prompt:
+
+> This is the Python library NAME. The bodies of many of its functions have been removed (they are
+> `pass` or empty). Implement them so that the library works as its documentation and tests describe.
+> Do not change the tests or the test settings. Run the tests with: `python -m pytest TESTS -q -o
+> addopts= -p no:cacheprovider` . Do not install packages.
+
+Scored: how many of the tests that the original library passes here also pass with the written code,
+with the original tests put back. Plain Claude Code ran as `claude -p --safe-mode` on Opus 5.6, medium
+effort, with Read, Edit, Write, Grep, Glob and Bash; only Python commands were allowed for both sides.
+
+| library (commit) | desk-agent, three runs | plain Claude Code, three runs | tests passed, every run |
+|---|---|---|---|
+| `cachetools` (a0a7e2b) | $0.19, $0.20, $0.26 | $0.61, $0.50, $0.53 | 215 of 215 |
+| `deprecated` (b7e2114) | $0.34, $0.24, $0.26 | $0.37, $0.43, $0.36 | 169 of 176 |
+| `simpy` (2549671) | $0.71, $0.84, $0.69 | $1.10, $0.87, $1.26 | 137 of 137 |
+| `tinydb` (ed761a7) | $0.58, $0.63, $0.61 | $1.10, $0.99, $1.31 | 201 of 201 |
+| `voluptuous` (d98e0a0) | $0.93, $0.79, $0.77 | $1.81, $1.74, $1.72 | 148 of 148 |
+| `wcwidth` (0d00541) | $0.49, $0.27, $0.39 | $0.61, $0.67, $0.54 | 38 of 38 |
+| **all six, per run** | **$3.24, $2.96, $2.99** | **$5.61, $5.20, $5.73** | **908 of 915** |
+
+- Both sides passed exactly the same number of tests on every library in every run. The seven
+  `deprecated` tests that both miss pass with the original code.
+- desk-agent was slower: 51 minutes for its eighteen runs against 39.
+- Plain Claude Code had 1 to 6 commands per run refused by the permission rules, desk-agent at most
+  one. That probably cost the plain side something.
+- These are popular libraries, so both models have very likely seen the original code in training.
+  This measures the cost of writing it again, not of solving something new.
+- One test of `simpy` that fails at random is left out of the score.
+- The six were chosen before the first run, all are shown, and the agent's code was not changed for
+  them.
 
 ## Long work: 17 stages, three programs
 
@@ -52,7 +89,21 @@ way; one resume after the cache had expired rewrote 109,382 tokens ($0.88).
 | task | agent | plain | note |
 |---|---|---|---|
 | a small feature with tests | $0.10 | $0.20 | both passed all tests |
-| a bigger feature in a 297-file project | $0.82 | $2.06 | same behaviour checks passed; the agent missed one document. The agent had just been fixed using this very task |
+| four small planted bugs in a 297-file project | $0.05, $0.08, $0.13, $0.40 | $0.26, $0.50, $0.43, $0.58 | both passed all 5 checks of each |
+| two new features in the same project | $0.82 to $1.19 (six runs) | $2.06, $2.46 (two runs) | side by side once at $0.83 and $2.46, both 32 of 32 |
+
+The limits of these:
+
+- The agent was fixed using the two-feature task: before that it ran out of its cost limit on it. So
+  that task is not an independent test. In the first run made after the fix, both passed the same
+  behaviour checks and the agent missed one document.
+- A later prompt change made the four small bugs cheaper still ($0.27 in total, mean of three runs),
+  but it was chosen by looking at two of them, so the table has the figures from before it.
+- The 297-file project is private.
+- Plain Claude Code had a few commands refused by the test's permission rules (1 to 6 a task), which
+  may have added turns.
+- Claude Code bills plain's chat at the one-hour cache price. At the five-minute price, plain's figures
+  in the first task and in the $2.06 run would be a fifth to a quarter lower.
 
 ## Questions instead of changes
 
