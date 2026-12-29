@@ -372,7 +372,8 @@ def others(root, me, seen):
                 lines.setdefault(rel, []).append(" ".join(job.data["task"].split())[:60])
     if not lines:
         return ""
-    return "\n".join([OTHERS] + [f"- {rel}: for the task \"{'\", \"'.join(tasks)}\""
+    quoted = '", "'  # not inside the f-string: a backslash there needs Python 3.12
+    return "\n".join([OTHERS] + [f'- {rel}: for the task "{quoted.join(tasks)}"'
                                  for rel, tasks in sorted(lines.items())[:10]])
 
 

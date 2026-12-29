@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -299,12 +298,19 @@ SIGN_IN = ("the `claude` program is not signed in. Open a terminal (not a chat),
 
 def find_program(name):
     """shutil.which, but only in the folders PATH names. On Windows which() also looks in the current
-    folder first, which here is the project: a claude.cmd lying in it must not be what gets run."""
+    folder first, which here is the project: a claude.cmd lying in it must not be what gets run.
+    The endings are added here, because before Python 3.12 which() adds none to a path."""
+    names = [name]
+    if os.name == "nt":
+        endings = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep)
+        if os.path.splitext(name)[1].lower() not in [ending.lower() for ending in endings]:
+            names = [name + ending for ending in endings if ending]
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         if os.path.isabs(folder):
-            found = shutil.which(os.path.join(folder, name))
-            if found:
-                return found
+            for candidate in names:
+                path = os.path.join(folder, candidate)
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
     return None
 
 

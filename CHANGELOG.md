@@ -5,6 +5,8 @@
 - Corrected the cost comparison. The published figures priced plain Claude Code as a claude.ai
   subscription bills it. With an API key it is cheaper, so desk-agent saves less: 1.4 times on the six
   Commit0 libraries, not 1.8. [README.md](README.md#benchmark-results) now shows both. No runs changed.
+- Fixed: on Python 3.10 and 3.11 the agent did not start, and on Windows it could not have found the
+  `claude` program there.
 - Fixed a test that usually failed unless `PYTHONDONTWRITEBYTECODE` was set.
 - Added a GitHub Actions workflow that runs the tests on Linux, Windows and macOS.
 
