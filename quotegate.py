@@ -32,9 +32,19 @@ MIN_QUOTE_CHARS = 12
 STATE_DIR = ".quotegate"
 EXTENSIONS = {".c", ".cc", ".cpp", ".h", ".hpp", ".ino", ".py", ".js", ".ts", ".tsx", ".jsx",
               ".java", ".kt", ".go", ".rs", ".rb", ".cs", ".php", ".swift", ".md", ".txt",
-              ".ini", ".toml", ".yaml", ".yml", ".json", ".html", ".css", ".sh", ".ps1", ".sql"}
+              ".ini", ".toml", ".yaml", ".yml", ".json", ".html", ".css", ".sh", ".ps1", ".sql",
+              ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro", ".scss", ".sass", ".less",
+              ".cxx", ".hh", ".hxx", ".m", ".mm", ".pyi", ".pyx", ".kts", ".gradle", ".groovy", ".scala",
+              ".dart", ".lua", ".ex", ".exs", ".erl", ".hs", ".clj", ".ml", ".fs", ".vb", ".r", ".jl",
+              ".pl", ".pm", ".zig", ".nim", ".sol", ".bash", ".zsh", ".bat", ".cmd", ".psm1", ".cmake",
+              ".mk", ".proto", ".graphql", ".tf", ".xml", ".xaml", ".csproj", ".cfg", ".conf",
+              ".properties", ".jsonc", ".rst", ".tex"}
+FILE_NAMES = {"makefile", "gnumakefile", "dockerfile", "containerfile", "jenkinsfile", "procfile",
+              "gemfile", "rakefile", "justfile", "vagrantfile", "go.mod", ".gitignore", ".dockerignore"}
 SKIP_DIRS = {".git", ".pio", ".venv", "venv", "node_modules", "build", "dist",
-             "__pycache__", ".claude", STATE_DIR}
+             "__pycache__", ".claude", ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+             ".gradle", ".next", ".nuxt", ".svelte-kit", ".dart_tool", ".terraform", STATE_DIR}
+CACHE_MARK = "CACHEDIR.TAG"    # programs put this file in a folder that they can make again
 SECRET_NAMES = re.compile(r"(^\.env)|secret|credential|password|\.pem$|\.key$", re.I)
 
 SELECTOR_SYSTEM = (
@@ -99,14 +109,23 @@ def walk(root):
     """Every file below root, in path order, without going into the folders that are skipped."""
     found = []
     for folder, names, files in os.walk(root):
-        names[:] = [name for name in names if name not in SKIP_DIRS]
+        if CACHE_MARK in files and Path(folder) != Path(root):
+            names[:] = []
+            continue
+        built = {"target"} if "pom.xml" in files or "Cargo.toml" in files else set()
+        names[:] = [name for name in names if name not in SKIP_DIRS | built]
         found += [Path(folder) / name for name in files]
     return sorted(found)
 
 
+def is_text(path):
+    """Whether a file is of a kind that is read, by its name."""
+    return path.suffix.lower() in EXTENSIONS or path.name.lower() in FILE_NAMES
+
+
 def project_files(root):
     for path in walk(root):
-        if (path.suffix.lower() not in EXTENSIONS or SECRET_NAMES.search(path.name)
+        if (not is_text(path) or SECRET_NAMES.search(path.name)
                 or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES):
             continue
         yield path.relative_to(root).as_posix(), path

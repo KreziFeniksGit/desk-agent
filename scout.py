@@ -43,6 +43,7 @@ MARKING_SYSTEM = SYSTEM.replace("Cover everything in the list", """A second line
 ALSO: file:line, file:line
 At most """ + str(MAX_SINGLES) + """ lines there. The other model sees only the lines you name and how many matches each search had, so name every match that bears on what is needed. Cover everything in the list""")
 
+DEFINED = 4                 # a word in a name that a chunk defines counts as this many more
 COMMAND = re.compile(r"^(FIND|GREP|FILES|OUTLINE|SHOW):\s*(.+)$", re.M)
 DEFINES = re.compile(r"^\s*(?:(?:async\s+)?def|class)\s+\w+")
 
@@ -56,7 +57,10 @@ class Index:
             memo = chunk.get("memo", {})
             if "counts" not in memo:
                 counts = Counter(q.words(chunk["file"] + "\n" + chunk["text"]))
-                memo["counts"], memo["length"] = counts, sum(counts.values())
+                memo["length"] = sum(counts.values())
+                for word in q.words(" ".join(chunk.get("defines", []))):
+                    counts[word] += DEFINED
+                memo["counts"] = counts
             self.counts.append(memo["counts"])
             self.lengths.append(memo["length"])
         self.average = sum(self.lengths) / max(1, len(self.lengths))
@@ -104,7 +108,7 @@ def code_search(project, kind, argument):
                  if fnmatch.fnmatch(rel, glob) or fnmatch.fnmatch(PurePosixPath(rel).name, glob)]
         total, limit = len(found), 80
     else:  # OUTLINE
-        rel = clean_path(argument)
+        rel = project.real_path(argument)
         found = [f"{n}| {line.rstrip()[:120]}" for n, line in enumerate(project.files.get(rel, []), 1)
                  if DEFINES.match(line)]
         total = limit = len(found)

@@ -511,5 +511,39 @@ class BigFileShare(unittest.TestCase):
         self.assertIn("z8.py:1|", agent.grep(self.project, "user"))
 
 
+class KindsTest(unittest.TestCase):
+    def test_more_kinds_of_file_are_read_and_build_folders_are_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("App.vue", "m.mjs", "Makefile", "Dockerfile", "photo.png", "Cargo.toml",
+                         "target/out.js", "src/target/keep.js", "cache/x.js", "cache/CACHEDIR.TAG"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("function hello() {\n}\n")
+            project = loop.Project(root)
+        self.assertEqual(sorted(project.files), ["App.vue", "Cargo.toml", "Dockerfile", "Makefile", "m.mjs",
+                                                 "src/target/keep.js"])
+        self.assertIn("hello", project.functions)
+
+    def test_a_path_without_its_folder_is_understood_if_only_one_file_fits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("app/tasks.py", "app/run.py", "old/run.py", "app/mytasks.py"):
+                (Path(folder) / name).parent.mkdir(exist_ok=True)
+                (Path(folder) / name).write_text("def go():\n    pass\n")
+            project = loop.Project(folder)
+            self.assertEqual(project.ranges("tasks.py:1-2, run.py:1, src/tasks.py:1"),
+                             [("app/tasks.py", 1, 2), ("run.py", 1, 1), ("src/tasks.py", 1, 1)])
+            self.assertEqual(scout.code_search(project, "OUTLINE", "tasks.py")[1], 1)
+            llm = Scout([], ["LINES: tasks.py:1-2"])
+            self.assertEqual(scout.scout(project, project.index, "t", "go", llm, [])[0],
+                             [("app/tasks.py", 1, 2)])
+
+    def test_the_piece_that_defines_a_name_comes_first(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "a.py").write_text("parse_order()\nparse_order()\n")
+            (Path(folder) / "b.py").write_text("def parse_order():\n    pass\n")
+            project = loop.Project(folder)
+            self.assertEqual(project.index.rank("parse order", 2)[0]["file"], "b.py")
+
+
 if __name__ == "__main__":
     unittest.main()

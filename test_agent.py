@@ -55,6 +55,81 @@ class HelperTest(unittest.TestCase):
         self.assertIn("2000| line 1999", boss.prompts[1])
 
 
+class ProofTest(unittest.TestCase):
+    """What the program itself finds out about the work, whatever the report says."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.app = Path(self.tmp.name) / "app.py"
+        self.app.write_text(CODE)
+
+    def go(self, *replies):
+        self.fake = Fake(*replies)
+        return agent.run(self.tmp.name, "x", llm=self.fake, confirm=lambda command: True)
+
+    def test_the_report_says_that_the_last_run_failed(self):
+        report = self.go(edit("LIMIT = 11", "LIMIT = 12") + "\nRUN: exit 3", "DONE: all tests pass")["report"]
+        self.assertEqual(report, "all tests pass\n\nNoted by the program: the last run of exit 3 ended "
+                                 "with exit code 3.")
+
+    def test_a_later_pass_clears_the_note(self):
+        change = "CHECK: python\n@@NEW\nimport app; assert app.LIMIT == 12\n@@END\n"
+        result = self.go(change, edit("LIMIT = 11", "LIMIT = 12") + "\nCHECK: again", "DONE: ok")
+        self.assertEqual(result["report"], "ok")
+
+    def test_unchecked_code_is_named_but_not_prose(self):
+        note = "CREATE: a.md\n@@NEW\nhello\n@@END\n"
+        self.assertEqual(self.go(note, "DONE: ok")["report"], "ok")
+        self.assertIn("no command was run to check app.py.",
+                      self.go(edit("LIMIT = 11", "LIMIT = 12"), "DONE: ok")["report"])
+
+    def test_a_file_that_an_edit_broke_is_said_until_it_is_mended(self):
+        bad, worse = edit("LIMIT = 11", "LIMIT = (11"), edit("LIMIT = (11", "LIMIT = ((11")
+        result = self.go(bad + "\nRUN: exit 0\nDONE IF PASS: ok", worse, "DONE: ok")
+        self.assertIn("app.py has an error in it since your edit: line 1", self.fake.prompts[1])
+        self.assertIn("DONE was ignored: a file you changed has an error in it", self.fake.prompts[1])
+        self.assertIn("app.py has an error in it since your edit", self.fake.prompts[2])
+        self.assertIn("app.py has an error in it (line 1", result["report"])
+        result = self.go(edit("LIMIT = ((11", "LIMIT = 11") + "\nRUN: exit 0\nDONE IF PASS: ok")
+        self.assertNotIn("error in it", result["report"])
+
+    def test_a_file_that_never_could_be_read_is_left_alone(self):
+        self.app.write_text("print 'python 2'\nLIMIT = 11\n")
+        self.go(edit("LIMIT = 11", "LIMIT = 12") + "\nRUN: exit 0\nDONE IF PASS: ok")
+        self.assertEqual(agent.newly_broken(["a.json"], {"a.json": ["// x", "{}"]}, {"a.json": ["// y", "{}"]}), {})
+
+    def test_a_break_mended_in_the_same_step_is_not_reported(self):
+        result = self.go(edit("LIMIT = 11", "LIMIT = (11") + "\n" + edit("LIMIT = (11", "LIMIT = (11)")
+                         + "\nRUN: exit 0\nDONE IF PASS: ok")
+        self.assertEqual(result["steps"], 1)
+
+    def test_a_run_without_tests_proves_nothing(self):
+        self.go(edit("LIMIT = 11", "LIMIT = 12") + "\nRUN: echo Ran 0 tests in 0.000s\nDONE IF PASS: ok",
+                "DONE: ok")
+        self.assertIn("it found no tests to run", self.fake.prompts[1])
+        self.assertFalse(agent.tested_nothing("Ran 0 tests\nRan 12 tests in 1s"))
+
+    def test_what_changed_since_a_command_passed_is_told(self):
+        script = "CHECK: python\n@@NEW\nimport app; assert app.LIMIT == 11\n@@END"
+        self.go(script, edit("LIMIT = 11", "LIMIT = 12") + "\nCHECK: again", "DONE: ok")
+        self.assertIn("It passed earlier. Changed since then: app.py", self.fake.prompts[2])
+
+    def test_only_the_indentation_was_wrong(self):
+        self.go(edit("def ok(n):\nreturn n < LIMIT", "x"), "DONE: ok")  # not the same shift on every line
+        self.assertIn("The closest place differs first at line 5, which is:     return n < LIMIT",
+                      self.fake.prompts[1])
+        self.go(edit("return n < LIMIT", "if n:\n    return n < LIMIT"), "DONE: ok")
+        self.assertTrue(self.app.read_text().endswith("    if n:\n        return n < LIMIT\n"))
+        self.go(edit("            if n:\n                return n < LIMIT", "            return 1"), "DONE: ok")
+        self.assertTrue(self.app.read_text().endswith("def ok(n):\n    return 1\n"))
+
+    def test_lines_that_occur_more_than_once_are_placed(self):
+        why = agent.locate(["a", "b", "a"], ["a"], ["c"], "are missing")[3]
+        self.assertIn("occur 2 times, at lines 1, 3", why)
+        self.assertIsNone(agent.locate(["  a", "    a"], ["a"], ["c"], "are missing")[0])
+
+
 class AgentTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -269,6 +344,21 @@ class AgentTest(unittest.TestCase):
         agent.run(self.root, "x", llm=llm, confirm=None)
         self.assertIn("Nobody can allow commands", systems[-1])
 
+    def test_only_failures_that_matter_are_noted(self):
+        def noted(*runs):
+            checks = agent.Checks()
+            for command, code in runs:
+                checks.ran(command, code)
+            return [command for command, _ in checks.failed()]
+        tests, one = "python -m pytest", "python -m pytest tests/test_a.py"
+        self.assertEqual(noted((tests, 0), ("python app.py --wrong", 1)), [])
+        self.assertEqual(noted((one, 1), (tests, 0)), [])
+        self.assertEqual(noted((tests, 0), (one, 1)), [one])
+        self.assertEqual(noted((tests, 1), ("python app.py", 0)), [tests])
+        self.assertEqual(noted(("python app.py", 0), ("python app.py", 1), (tests, 0)), ["python app.py"])
+        self.assertEqual(noted(("python app.py", 1)), ["python app.py"])
+        self.assertEqual(noted((tests, None)), [tests])
+
     def test_done_if_pass_finishes_in_the_same_step(self):
         result = self.run_agent(Fake(edit("LIMIT = 11", "LIMIT = 12") + "\n"
                                      + self.python("import app; assert app.LIMIT == 12")
@@ -292,7 +382,7 @@ class AgentTest(unittest.TestCase):
             with self.subTest(reason):
                 fake = Fake(first + "\nDONE IF PASS: it works", "DONE: read it")
                 result = self.run_agent(fake)
-                self.assertEqual(result["report"], "read it")
+                self.assertEqual(result["report"].split("\n")[0], "read it")
                 self.assertIn("DONE was ignored: ", fake.prompts[1])
                 self.assertIn(reason, fake.prompts[1])
 

@@ -131,6 +131,28 @@ The limits of these:
 - At the five-minute price, plain's $0.20 in the first task would be $0.15 and the $2.06 run would be
   $1.62. Its other figures in this table were not worked out again.
 
+### The four small bugs again, before and after the unreleased changes
+
+The version before the changes and the one after them ran side by side on fresh copies. Three rounds
+were planned; the cost limit stopped them after 11 runs before and 10 after. All 21 passed all 5
+checks. In the 10 pairs where both ran:
+
+| bug | pairs | before | after |
+|---|---|---|---|
+| 1 | 3 | $0.21 | $0.23 |
+| 2 | 3 | $0.34 | $0.32 |
+| 3 | 2 | $0.30 | $0.18 |
+| 4 | 2 | $0.32 | $0.59 |
+| all | 10 | $1.17 | $1.32 |
+
+So the changes did not make these tasks cheaper: 13% dearer in total, and with so few runs that can
+be chance. The extra cost is all in bug 4. There Haiku's first search came back empty in both runs
+after the changes, so Opus read whole files. Repeating only that search for two of the bugs, 10 times
+with each version, gave one empty answer for each bug with each version. So it was not new. In 3 of
+those 4 Haiku had named the right lines but left the folder out of the path, and the program threw
+them away. That is fixed now: the same 3 answers give their lines. The four tasks were not run again
+with that fix, so its effect on cost is not measured.
+
 ## Questions instead of changes
 
 On 15 linked questions about a project (`loop.py --strict --session`, the same idea without

@@ -67,7 +67,9 @@ CONSTANT = re.compile(
     r"|(?:static\s+)?(?:const|constexpr)\s+[\w:<> \*]+?\b(\w+)\s*(?:\[[^\]]*\])?\s*=)")
 # Where functions, methods and classes are defined. Missing one makes the tool say that code which
 # exists does not, so these lean towards finding too much.
-NOT_CODE = {".md", ".txt", ".ini", ".toml", ".yaml", ".yml", ".json", ".css"}
+NOT_CODE = {".md", ".txt", ".ini", ".toml", ".yaml", ".yml", ".json", ".css",
+            ".scss", ".sass", ".less", ".xml", ".xaml", ".csproj", ".cfg", ".conf", ".properties", ".jsonc",
+            ".rst", ".tex", ""}  # "": Makefile, Dockerfile
 MODIFIERS = (r"(?:(?:export|default|declare|public|private|protected|internal|static|final|abstract|"
              r"sealed|partial|open|override|virtual|async|unsafe|extern|const|inline|suspend|data|"
              r"typedef|enum|pub(?:\([^)]*\))?|\"C\")\s+)*")
@@ -84,12 +86,13 @@ TYPED = re.compile(  # int f(, void A::f(, public List<String> f(
 METHOD = re.compile(  # f(a) { in a JavaScript or TypeScript class
     r"^\s*(?:(?:async|static|get|set|public|private|protected|override)\s+)*[*#]?"
     r"(?!(?:if|for|while|switch|catch|with|return|function)\b)(\w+)\s*(?:<[^>]*>)?\(")
-SCRIPT = {".js", ".jsx", ".ts", ".tsx", ".html"}  # .html holds scripts
-TYPED_LANGUAGES = {".c", ".cc", ".cpp", ".h", ".hpp", ".ino", ".java", ".cs", *SCRIPT}
+SCRIPT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
+          ".html", ".vue", ".svelte", ".astro"}  # the last four hold scripts
+C_FAMILY = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ino"}
+TYPED_LANGUAGES = {*C_FAMILY, ".java", ".cs", *SCRIPT}
 UPPER = re.compile(  # MAX = 11 in Python, const MAX = 11, pub const MAX: u32 = 11
     rf"^\s*{MODIFIERS}(?:(?:const|let|var|val|final|static)\s+)*(?!(?:return|case)\b)"
     r"(?:[\w<>\[\]]+\s+)?([A-Z][A-Z0-9_]{2,})\s*(?::[^=]+)?=(?![=>])")
-C_FAMILY = {".c", ".cc", ".cpp", ".h", ".hpp", ".ino"}
 # A path may hold spaces and brackets, so what is in front of the colon is matched to real files.
 RANGE = re.compile(r"([^\s,;:|][^,;:|\n]*):(\d+)(?:\s*-\s*(\d+))?"
                    r"((?:\s*,\s*\d+(?:\s*-\s*\d+)?(?![\w.:/\\-]))*)")
@@ -244,6 +247,7 @@ class Project:
             if not piece:
                 chunk = dict(q.chunk(rel, seen, 0, end - start), memo={})
                 piece = {"key": key, "chunk": chunk, "defines": cls.defines(rel, seen, own)}
+                chunk["defines"] = [name for _, name, _ in piece["defines"]]
             pieces.append((start, piece))
         return {"digest": digest, "lines": lines, "pieces": pieces}
 
@@ -322,12 +326,16 @@ class Project:
         return out
 
     def real_path(self, text):
-        """The project file that the text ends with, or its last word if there is none."""
+        """The project file that the text ends with, or its last word if there is none.
+
+        A path without its first folders counts if only one file ends with it."""
         text = scout.clean_path(text)
         for at in [0] + [m.end() for m in re.finditer(r"[\s(\[`'\"]+", text)]:
             if scout.clean_path(text[at:]) in self.files:
                 return scout.clean_path(text[at:])
-        return scout.clean_path(text.split()[-1]) if text.split() else text
+        name = scout.clean_path(text.split()[-1]) if text.split() else text
+        same = [rel for rel in self.files if rel.endswith("/" + name)] if name else []
+        return same[0] if len(same) == 1 else name
 
     def numbered(self, rel, start, end):
         return "\n".join(f"{n}| {self.files[rel][n - 1]}" for n in range(start, end + 1))

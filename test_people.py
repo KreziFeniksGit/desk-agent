@@ -248,7 +248,7 @@ class PeopleTest(unittest.TestCase):
     def test_a_message_is_read_before_it_finishes(self):
         result, fake = self.steer(TO_12 + "\nDONE: ok", "DONE: both", text="also do Y")
         self.assertIn("User: also do Y", fake.prompts[1])
-        self.assertEqual(result["report"], "both")
+        self.assertTrue(result["report"].startswith("both\n\nNoted by the program: "))
 
     def test_a_stop_keeps_the_work_and_it_can_go_on(self):
         result, fake = self.steer(TO_12 + "\nNOTE: half way", stop=True)

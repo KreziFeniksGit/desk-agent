@@ -20,6 +20,8 @@ exact command runs whenever the agent asks for it. Files are changed without ask
 originals are copied to .quotegate/backup in the project first.
 """
 import argparse
+import difflib
+import json
 import os
 import re
 import signal
@@ -27,6 +29,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,6 +39,11 @@ import models
 import people
 import quotegate as q
 import scout
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    tomllib = None
 
 MAX_STEPS = 40              # only a guard against a loop that never ends
 MAX_ACTIONS = 12            # searches and commands per step; edits are free, so they are never cut
@@ -48,6 +57,7 @@ RUN_SECONDS = 300
 OUTPUT_CHARS = 3000         # longer command output goes through Haiku
 OUTPUT_TAIL = 15            # last lines of a long output, always shown
 OUTPUT_LINE = 300           # characters of one output line
+PROSE = {".md", ".txt", ".rst"}  # no command can check these
 CHECKERS = {"python": ".py", "node": ".js"}  # what can run a CHECK script
 SHELL = "cmd.exe on Windows" if os.name == "nt" else "sh"
 
@@ -93,7 +103,7 @@ Code accepts it, without another step, only if every edit was made, every RUN an
 
 Every step costs money, and so does every line on your desk at every step: ask for all you need at once, make all the edits you can in one step, and DROP what you no longer need. Ask for the functions you need, not for whole files.
 
-Stop when the task is met. Do what it asks and no more: add no tests, clean-ups or other extras it does not ask for. When the lines on your desk already show the cause, make the edit and run the checks in that same step, and ask there only for what could change the edit, such as other places with the same fault; do not SHOW code just in case, because you can still ask if a check fails. When these edits complete the task and your commands exit with an error if the result is wrong (a test suite, a CHECK), end that reply with DONE IF PASS. Do not use it when you must read the output to judge it, or when a pipe, & or ; hides the exit code. When the checks have already passed and every part of the task is done, the next reply is DONE; name in either what the checks do not cover instead of building a new check for it.
+Stop when the task is met. If the lines show that all or part of it is already met, do not change that part and say so in DONE. Do what it asks and no more: add no tests, clean-ups or other extras it does not ask for. When the lines on your desk already show the cause, make the edit and run the checks in that same step, and ask there only for what could change the edit, such as other places with the same fault; do not SHOW code just in case, because you can still ask if a check fails. When these edits complete the task and your commands exit with an error if the result is wrong (a test suite, a CHECK), end that reply with DONE IF PASS. Do not use it when you must read the output to judge it, or when a pipe, & or ; hides the exit code. When the checks have already passed and every part of the task is done, the next reply is DONE; name in either what the checks do not cover instead of building a new check for it.
 
 What you write costs the most. Write code once, in the reply, not first in your thinking. Use CHECK for a check of your own, not CREATE or a long one-line RUN, and keep it short: only the parts most likely to be wrong. If it fails you see the script again with its output.
 
@@ -258,6 +268,132 @@ class Files:
         return True, f"edited at line {at + 1}: {len(old)} lines became {len(new)}"
 
 
+def syntax_error(name, text):
+    """What is wrong with a Python, JSON or TOML file as "line N: ...", or None."""
+    suffix = Path(name).suffix.lower()
+    try:
+        if suffix == ".py":
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                compile(text.removeprefix("\ufeff"), name, "exec", dont_inherit=True)
+        elif suffix == ".json":
+            json.loads(text.removeprefix("\ufeff"))
+        elif suffix == ".toml" and tomllib:
+            tomllib.loads(text)
+    except SyntaxError as error:
+        return f"line {error.lineno}: {error.msg}"
+    except (ValueError, RecursionError, MemoryError) as error:
+        return str(error)[:200]
+    return None
+
+
+def newly_broken(names, before, after, known=()):
+    """{file: what is wrong} for changed files that cannot be read any more but could be before. A
+    file that never could may be meant for another Python, or be JSON with comments. known: files
+    that the agent itself broke in an earlier step."""
+    broken = {}
+    for name in names:
+        wrong = syntax_error(name, "\n".join(after[name])) if name in after else None
+        if wrong and (name in known or name not in before or not syntax_error(name, "\n".join(before[name]))):
+            broken[name] = wrong
+    return broken
+
+
+TEST_RUN = re.compile(r"pytest|unittest|\btests?\b|[\\/ ]test_|^the check script|\bmypy\b|\btsc\b", re.I)
+
+
+class Checks:
+    """What the commands showed about the files as they are now. Counted by code, for the report."""
+
+    def __init__(self, data=None):
+        data = data or {}
+        self.last = data.get("last", {})            # command -> {"code", "passed", "since"}
+        self.unchecked = data.get("unchecked", [])  # files changed after the last command
+        self.broken = data.get("broken", {})
+
+    def data(self):
+        return {"last": self.last, "unchecked": self.unchecked, "broken": self.broken}
+
+    def edited(self, rel):
+        for since in [self.unchecked] + [one["since"] for one in self.last.values()]:
+            if rel not in since:
+                since.append(rel)
+
+    def ran(self, command, code):
+        """Returns what to tell Opus if a command that passed before now fails."""
+        one = self.last.pop(command, {"passed": False, "since": []})
+        self.unchecked = []
+        if code == 0:
+            one = {"passed": True, "since": []}
+        self.last[command] = {**one, "code": code}
+        if code != 0 and one["passed"] and one["since"]:
+            return "\nIt passed earlier. Changed since then: " + ", ".join(one["since"][:20])
+        return ""
+
+    def failed(self):
+        """The failed commands worth a note: tests with no passing test run after them, what passed
+        before, and the last command if nothing passed. Others are often meant to fail, such as a
+        try with wrong input, and a note that is mostly noise is not read."""
+        runs = list(self.last.items())  # in the order of their last runs
+        good = [n for n, (command, one) in enumerate(runs) if one["code"] == 0]
+        tests = max([n for n in good if TEST_RUN.search(runs[n][0])], default=-1)
+        return [(command, one) for n, (command, one) in enumerate(runs) if one["code"] != 0 and (
+            one["passed"] or TEST_RUN.search(command) and n > tests or not good and n == len(runs) - 1)]
+
+    def notes(self):
+        """What a reader of the report must know, whatever the report says."""
+        notes = [f"{name} has an error in it ({wrong})" for name, wrong in self.broken.items()]
+        for command, one in self.failed():
+            ended = "was stopped, it ran too long" if one["code"] is None else \
+                f"ended with exit code {one['code']}"
+            notes.append(f"the last run of {command[:200]} {ended}")
+        code = [rel for rel in self.unchecked if Path(rel).suffix.lower() not in PROSE]
+        if code:
+            notes.append(("no command was run after the last change to " if self.last else
+                          "no command was run to check ") + ", ".join(code[:10])
+                         + (f" and {len(code) - 10} more" if len(code) > 10 else ""))
+        return "\n\nNoted by the program: " + "; ".join(notes) + "." if notes else ""
+
+
+def shifted(there, old, new):
+    """new with the indentation of the file, if old differs from the file's lines only by the same
+    indentation on every line. None if it differs in another way."""
+    pairs = [(a.rstrip(), b.rstrip()) for a, b in zip(there, old) if b.strip()]
+    for longer, take in ((0, False), (1, True)):
+        a, b = pairs[0][longer], pairs[0][1 - longer]
+        if a.endswith(b) and not a[:len(a) - len(b)].strip():
+            extra = a[:len(a) - len(b)]
+            if all(pair[longer] == extra + pair[1 - longer] for pair in pairs):
+                if not take:
+                    return [extra + line if line.strip() else line for line in new]
+                if all(line.startswith(extra) for line in new if line.strip()):
+                    return [line[len(extra):] if line.strip() else line for line in new]
+    return None
+
+
+def closest(lines, old):
+    """Where the file is most like old, for a model that got a line wrong. "" if nothing is close."""
+    bare = [line.strip() for line in lines]
+    wanted = [line.strip() for line in old]
+    if len(wanted) == 1:
+        near = difflib.get_close_matches(wanted[0], bare, 1, 0.75) if len(bare) <= 5000 else []
+        starts = [bare.index(near[0])] if near else []
+    else:
+        same = Counter()
+        for i, line in enumerate(wanted):
+            if line:
+                for at in [n for n, one in enumerate(bare) if one == line]:
+                    same[at - i] += 1
+        best = same.most_common(1)
+        starts = [best[0][0]] if best and best[0][1] * 2 >= len([one for one in wanted if one]) else []
+    for start in starts:
+        for i, line in enumerate(old):
+            at = start + i
+            if 0 <= at < len(lines) and lines[at].rstrip() != line.rstrip():
+                return f". The closest place differs first at line {at + 1}, which is: {lines[at].rstrip()[:300]}"
+    return ""
+
+
 def locate(lines, old, new, missing):
     """(where old is in lines, old, new, why it cannot be used or None)"""
     if old and all(re.match(r"\d+\| ?", line) for line in old):  # copied with line numbers
@@ -267,8 +403,16 @@ def locate(lines, old, new, missing):
     wanted = [line.rstrip() for line in old]
     found = [at for at in range(len(lines) - len(old) + 1)
              if [line.rstrip() for line in lines[at:at + len(old)]] == wanted]
+    if not found:  # a model often gets only the indentation wrong
+        bare, stripped = [line.strip() for line in old], [line.strip() for line in lines]
+        alike = [at for at in range(len(lines) - len(old) + 1) if stripped[at:at + len(old)] == bare]
+        moved = shifted(lines[alike[0]:alike[0] + len(old)], old, new) if len(alike) == 1 else None
+        if moved is not None:
+            return alike[0], old, moved, None
     if len(found) != 1:
-        why = missing if not found else f"occur {len(found)} times; give more lines around them"
+        why = missing + closest(lines, old) if not found else (
+            f"occur {len(found)} times, at lines {', '.join(str(at + 1) for at in found[:10])}; "
+            "give more lines around them")
         return None, old, new, f"not edited: the @@OLD lines {why}"
     return found[0], old, new, None
 
@@ -319,8 +463,18 @@ def hides_failure(command):
     return bool(re.search(r"[|;]|(?<!&)&(?!&)", re.sub(r"\d?>&\d", "", bare)))
 
 
-def not_passed(actions, codes):
-    """Why DONE IF PASS cannot be accepted, or None. codes: (command, exit code) of each RUN and CHECK."""
+NO_TESTS = re.compile(r"^\s*(?:Ran 0 tests|No tests found)\b", re.M | re.I)
+SOME_TESTS = re.compile(r"\bRan [1-9]\d* tests?\b|\b[1-9]\d* passed\b", re.I)
+
+
+def tested_nothing(output):
+    """True if a test program says that it found no tests; some then exit with 0."""
+    return bool(NO_TESTS.search(output) and not SOME_TESTS.search(output))
+
+
+def not_passed(actions, codes, empty=()):
+    """Why DONE IF PASS cannot be accepted, or None. codes: (command, exit code) of each RUN and CHECK.
+    empty: the commands that said they found no tests."""
     kinds = [kind for kind, *_ in actions]
     if any(kind in ("FIND", "SHOW", "GREP") for kind in kinds):
         return "you also searched, so read the results first"
@@ -333,6 +487,8 @@ def not_passed(actions, codes):
             return f"this did not pass: {command}"
         if hides_failure(command):
             return f"a pipe, & or ; can hide a failure in: {command}"
+        if command in empty:
+            return f"it found no tests to run: {command}"
     return None
 
 
@@ -585,6 +741,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
     used, notepad, log, written, problems, trace = [], [], [], [], [], []
     desk, fresh, trace_before = Desk(), set(), 0
     last_check = None  # (program, script)
+    checks = Checks()
     results = ""
 
     def reload():
@@ -602,7 +759,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         if job:
             job.data["state"] = {
                 "notepad": notepad, "log": log, "written": written, "problems": problems,
-                "results": results, "check": last_check, "steps": trace_before + len(trace),
+                "results": results, "check": last_check, "checks": checks.data(), "steps": trace_before + len(trace),
                 "held": {rel: sorted(numbers) for rel, numbers in desk.held.items()},
                 "lines": {rel: project.files[rel] for rel in desk.held if rel in project.files},
                 "cut_off": cut_off}
@@ -616,6 +773,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
             notepad, log, written = state["notepad"], state["log"], state["written"]
             problems, results, trace_before = state["problems"], state["results"], state["steps"]
             last_check = tuple(state["check"]) if state["check"] else None
+            checks = Checks(state.get("checks"))
             desk.held = {rel: set(numbers) for rel, numbers in state["held"].items()}
             desk.follow(state["lines"], project.files)  # the user may have changed files meanwhile
             if state["cut_off"]:
@@ -660,6 +818,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
 
             outputs, codes, changed = [], [], clean  # changed: every edit so far was made
             count, left_out, failed = 0, [], None  # failed: the check to show again
+            at_start, touched, empty = project.files, [], []  # empty: commands that found no tests
             ahead = {}  # position of a FIND -> its answer, when it was run together with others
             for at, (kind, argument, old, new) in enumerate(actions):
                 if kind not in ("EDIT", "CREATE", "CHECK EDIT"):
@@ -715,7 +874,10 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     log.append(f"- RUN {argument}: {ended}")
                     tell(f"  ran {argument}: {'passed' if code == 0 else 'failed, ' + ended}")
                     outputs.append(f"RUN {argument}\n{ended}\n"
-                                   + shorten(task, argument, output, llm, used))
+                                   + shorten(task, argument, output, llm, used)
+                                   + checks.ran(argument, code))
+                    if tested_nothing(output):
+                        empty.append(argument)
                     before, project = project.files, reload()
                     if job:
                         job.changed(files)  # a command may have changed them too
@@ -740,6 +902,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     clean = False
                     if new is not None:
                         last_check = (argument.lower(), "\n".join(new))
+                        checks.last.pop("the check script", None)
                     program, script = last_check or (None, "")
                     name = f"the check script ({len(script.splitlines())} lines)"
                     codes.append((name, None))
@@ -756,7 +919,8 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                         code, output = run_check(program, script, files.root)
                         codes[-1] = (name, code)
                         what = "stopped, it ran too long" if code is None else f"exit code {code}"
-                        shown = "\n" + shorten(task, "a check script", output, llm, used)
+                        shown = ("\n" + shorten(task, "a check script", output, llm, used)
+                                 + checks.ran("the check script", code))
                         if code != 0:
                             failed = (program, script)
                         before, project = project.files, reload()
@@ -779,6 +943,8 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     if ok:
                         project = reload()
                         rel = files.target(argument).relative_to(files.root).as_posix()
+                        checks.edited(rel)
+                        touched.append(rel)
                         if kind == "CREATE" and rel in project.files:
                             desk.add(rel, 1, min(len(project.files[rel]), SHOW_LINES))
                             fresh.add(rel)
@@ -786,23 +952,31 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                 problems.append(f"not carried out, over {MAX_ACTIONS} searches and commands in one step: "
                                 + "; ".join(left_out))
             problems += desk.trim(project, fresh)
+            broken = newly_broken(dict.fromkeys(touched), at_start, project.files, checks.broken)
+            checks.broken = newly_broken(checks.broken, at_start, project.files, checks.broken) | broken
+            if broken:  # said once: Opus may know better, for example with a newer Python
+                clean = False
+                problems += [f"{rel} has an error in it since your edit: {wrong}"
+                             for rel, wrong in broken.items()]
 
             heard = bool(job and job.unread()[0])  # the user wrote during this step: that comes first
             if done is not None and heard:
                 problems.append("DONE was ignored: the user has just written something")
             elif done is not None:
                 if clean and not (if_pass and actions):
-                    report = done
+                    report = done + checks.notes()
                     break
                 reason = "read the results of this step first"
                 if if_pass:
-                    reason = not_passed(actions, codes) if changed else "not every action was carried out"
+                    reason = "not every action was carried out" if not changed else \
+                        "a file you changed has an error in it" if broken else \
+                        not_passed(actions, codes, empty)
                     if reason is None:
                         report = (done + ("\n\nChecked by the program, and passed: " if job else
                                           "\n\nFinished without reading the output, because these exited "
                                           "with 0: ") + "; ".join(
                                       command if len(command) <= 200 else command[:200] + "..."
-                                      for command, _ in codes)).strip()
+                                      for command, _ in codes)).strip() + checks.notes()
                         break
                 problems.append("DONE was ignored: " + reason)
             elif not (actions or drops or notes or problems or ask or said):  # it replied in plain words
