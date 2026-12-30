@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The run ends with a line on where the time went: the thinking model, the helper and the commands.
+  The time of every call is kept in the job's file.
 - The agent is told that what a project builds often has to fit something it does not make, such as a
   bought part, a file format or an outside service: to design for the real thing and to name what it
   assumed. It has not been shown to improve results.

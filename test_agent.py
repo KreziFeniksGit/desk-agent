@@ -148,6 +148,20 @@ class AgentTest(unittest.TestCase):
             return allow
         return agent.run(self.root, "Make the limit 12", llm=fake, confirm=confirm, **kw)
 
+    def test_each_call_and_command_is_timed(self):
+        fake = Fake("RUN: echo hi", "DONE: ok")
+
+        def llm(model, system, prompt):
+            reply, usage = fake(model, system, prompt)
+            return reply, {**usage, "api_ms": 1}
+
+        result = self.run_agent(llm)
+        who = [one["who"] for one in result["times"]]
+        self.assertEqual(who.count("thinker"), 2)
+        self.assertEqual(who.count("command"), 1)
+        self.assertIn("thinker 2 calls", agent.time_line(result["times"], result["seconds"]))
+        self.assertIn("commands 1 run,", agent.time_line(result["times"], result["seconds"]))
+
     def test_edit_keeps_line_endings_and_saves_the_original(self):
         result = self.run_agent(Fake(edit("LIMIT = 11", "LIMIT = 12") + "\nDONE: changed"))
         self.assertTrue(result["finished"])

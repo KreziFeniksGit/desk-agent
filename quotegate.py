@@ -462,7 +462,9 @@ def call_claude(model, system, prompt, tools="", cwd=None, effort="medium"):
         time.sleep(5)
     used = data.get("modelUsage", {}).values()
     cached = sum(m.get("cacheReadInputTokens", 0) for m in used)  # part of the input
+    service = data.get("duration_api_ms")  # without the time the claude program took to start
     return data.get("result", ""), {**({"cached": cached} if cached else {}),
+        **({"api_ms": service} if service else {}),
         "calls": 1, "turns": data.get("num_turns", 1), "cost": data.get("total_cost_usd", 0.0),
         "input": sum(m.get("inputTokens", 0) + m.get("cacheReadInputTokens", 0)
                      + m.get("cacheCreationInputTokens", 0) for m in used),

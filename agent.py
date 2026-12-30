@@ -666,6 +666,21 @@ def grep(project, text):
     return "\n".join(parts + lines)
 
 
+def time_line(times, whole):
+    """One line on where the time of a run went. times: what run() recorded for each call and command."""
+    parts = []
+    for who, one, many in (("thinker", "call", "calls"), ("helper", "call", "calls"),
+                           ("command", "run", "runs")):
+        mine = [each["seconds"] for each in times if each["who"] == who]
+        if mine:
+            name = "commands" if who == "command" else who
+            parts.append(f"{name} {len(mine)} {one if len(mine) == 1 else many}, {sum(mine):.0f} s")
+    timed = [each["seconds"] - each["service"] for each in times if "service" in each]
+    if timed:
+        parts.append(f"starting the model program {max(sum(timed), 0):.0f} s of the calls")
+    return f"Time: {whole:.0f} s. " + "; ".join(parts) + "." if parts else f"Time: {whole:.0f} s."
+
+
 def show(project, desk, text, fresh):
     """Put the ranges of a SHOW on the desk and say what was done."""
     said = []
@@ -720,6 +735,25 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         model=loop.BOSS_MODEL, session=None, say=lambda text: None, allowed=None,
         job=None):
     """job: a people.Job if a person may talk with the agent; without it nothing is asked or kept."""
+    began, times, ask_model = time.monotonic(), [], llm
+
+    def llm(who_model, instructions, prompt, *more, **named_more):  # the same call, timed
+        start = time.monotonic()
+        reply, usage = ask_model(who_model, instructions, prompt, *more, **named_more)
+        one = {"who": "thinker" if instructions == system else "helper",
+               "seconds": round(time.monotonic() - start, 1)}
+        if usage.get("api_ms"):
+            one["service"] = round(usage["api_ms"] / 1000, 1)
+        times.append(one)
+        return reply, usage
+
+    def timed(run_it, *args):  # a RUN or CHECK, timed
+        start = time.monotonic()
+        try:
+            return run_it(*args)
+        finally:
+            times.append({"who": "command", "seconds": round(time.monotonic() - start, 1)})
+
     files = Files(job.root if job else root, job)
     project = loop.Project(files.root)
     system, earlier = SYSTEM, ""
@@ -870,7 +904,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                                        "try it again; go on without it or say it is needed."
                                        + (f" Allowed in advance: RUN: {allowed}" if allowed else ""))
                         continue
-                    code, output = run_command(argument, files.root)
+                    code, output = timed(run_command, argument, files.root)
                     codes[-1] = (argument, code)
                     ended = "stopped, it ran too long" if code is None else f"exit code {code}"
                     log.append(f"- RUN {argument}: {ended}")
@@ -918,7 +952,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     elif not confirm(f"{program} <this script, run from a temporary file>\n{script}"):
                         what = "the user did not allow it. Go on without it or say it is needed"
                     else:
-                        code, output = run_check(program, script, files.root)
+                        code, output = timed(run_check, program, script, files.root)
                         codes[-1] = (name, code)
                         what = "stopped, it ran too long" if code is None else f"exit code {code}"
                         shown = ("\n" + shorten(task, "a check script", output, llm, used)
@@ -1024,8 +1058,10 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
     total = {}
     for _, one in used:
         q.add_usage(total, one)
+    whole = round(time.monotonic() - began, 1)
     if job:
         job.data["cost"] += total.get("cost", 0)
+        job.data["times"] = job.data.get("times", []) + times
         job.data["report"] = report
         job.data["status"] = "waiting" if waiting else "finished" if finished else "stopped"
         if finished:
@@ -1034,7 +1070,8 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         job.release()
     return {"report": report, "finished": finished, "steps": len(trace), "usage": total, "log": log,
             "edited": files.edited, "created": files.created,
-            "backup": str(files.backup) if files.edited else None, "trace": trace}
+            "backup": str(files.backup) if files.edited else None, "trace": trace,
+            "times": times, "seconds": whole}
 
 
 def someone_there():
@@ -1230,6 +1267,7 @@ def main():
               "out; the price of these models is not known)")
     else:
         print(f"\n({result['steps']} steps, about ${cost:.3f} at API prices{whole})")
+    print(time_line(result["times"], result["seconds"]))
     return 0
 
 
