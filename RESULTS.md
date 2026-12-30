@@ -153,6 +153,25 @@ those 4 Haiku had named the right lines but left the folder out of the path, and
 them away. That is fixed now: the same 3 answers give their lines. The four tasks were not run again
 with that fix, so its effect on cost is not measured.
 
+### The task's own words in messages
+
+One sentence was added to the thinker's instructions: error messages, output and names use the words
+of the task. We wrote three small tasks for it (a rota, an account book, a package list), each with
+five kinds of error that the task names, and fixed the expected words before running anything. Two
+runs of each, before and after:
+
+| | before | after |
+|---|---|---|
+| errors called what the task calls them | 13 of 30 | 30 of 30 |
+| right result or refusal | 36 of 36 | 36 of 36 |
+| price of the six runs | $0.40 | $0.41 |
+
+**It did not help on the long task that gave us the idea.** We ran `cfgpipe` (six stages) once with
+each version. All stages together, of 752 tests: 682 with the last release, 674 with the unreleased
+changes, 680 with this sentence as well. Prices: $1.62, $1.54, $1.55. One run each cannot separate
+these numbers. Several of its tests look for a word that the task uses only at a later stage, when
+the message already exists.
+
 ## Questions instead of changes
 
 On 15 linked questions about a project (`loop.py --strict --session`, the same idea without

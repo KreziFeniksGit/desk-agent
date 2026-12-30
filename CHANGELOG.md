@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Error messages, output and names use the task's own words, unless the project already has its own way
+  of wording them. Tests and other programs often look for those words.
 - The program adds a note to the report when the last test run failed, when a command that passed
   before now fails, when nothing was run after the last change, or when a file has an error in it.
   Before, "tests pass" could stand there after a failed run.
