@@ -1,7 +1,7 @@
 # What has been measured
 
-All of it with Claude Opus 5.6 (thinker, medium effort) and Claude Haiku 5.5 (searcher) through
-Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
+Unless a table says otherwise, everything here ran with Claude Opus 5.6 (thinker, medium effort) and
+Claude Haiku 5.5 (searcher) through Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
 These are small samples: apart from the Commit0 tables, most numbers are one run.
 
 **Which cache price.** All runs were on a claude.ai subscription, where plain Claude Code keeps its
@@ -44,8 +44,8 @@ and Haiku 5.5. One run each.
   `sympy-20438` and `django-14011`.
 - desk-agent was cheaper on 54 of the 58 tasks at the five-minute price. The median task cost it 65% of
   what it cost plain.
-- Haiku's share of desk-agent's price is $0.51. So the saving is mostly fewer Opus calls and less text,
-  and this run does not show how much of it needs the cheap searcher.
+- Haiku's share of desk-agent's price is $0.51. How much it matters that the searcher is cheap was
+  tested afterwards on six of these tasks: see below.
 - Plain had 155 commands refused by the permission rules, desk-agent 11. That probably cost plain
   something. On the 6 tasks where plain had none refused, the price ratio was about the same.
 - The five-minute price only changes what storing text costs. It assumes plain's cache would not have
@@ -54,6 +54,27 @@ and Haiku 5.5. One run each.
   ones. The models may have seen these bugs and their fixes in training.
 - Times were measured with one to three tasks running at once.
 - The script that ran this is not in this repository.
+
+### Six of them again: Opus as searcher, and plain Sonnet
+
+Six of the 58 tasks, picked at random, run two more ways: desk-agent with Opus 5.6 medium in the
+searcher's place, and plain Claude Code on Sonnet 5.6 medium.
+
+| six tasks | fixed | price | time |
+|---|---:|---:|---:|
+| desk-agent, Haiku searching | 5 of 6 | $1.77 | 48 min |
+| desk-agent, Opus searching | 5 of 6 | $2.55 | 26 min |
+| plain Claude Code, Opus | 5 of 6 | $2.84 | 44 min |
+| plain Claude Code, Sonnet | 4 of 6 | $1.37 | 46 min |
+
+- Plain is priced here with a five-minute cache. With one hour it was $3.65 on Opus and $1.71 on Sonnet.
+- **The cheap searcher matters.** With Opus searching, the agent cost 44% more. About three quarters of
+  what it saved against plain Opus on these six went away.
+- **Plain Sonnet cost less than desk-agent** and fixed one task fewer. Six tasks cannot show which of
+  the two fixes more, so we do not claim desk-agent is a better buy than Sonnet alone.
+- One run each, so read small differences as noise. Four of the tasks run a second time with Haiku
+  cost $0.82 against $0.88, and single tasks moved by about a quarter.
+- The times say little: those four tasks took 16 minutes in one Haiku run and 33 in the other.
 
 ## Commit0: six public libraries, three runs each
 
