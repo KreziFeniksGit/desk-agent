@@ -5,9 +5,10 @@ A coding agent that keeps the strong model's context small, so long work on a pr
 You give it a task. It does the work without loading your project into your chat, tells you which
 files it changed, and can undo them.
 
-**On six public libraries it passed the same tests as plain Claude Code. It cost 1.8 times less when
-Claude Code is used with a claude.ai subscription, and about 1.4 times less when it is used with an
-API key, both counted at API prices. It was often slower.**
+**On 58 real bug fixes from SWE-bench Verified it fixed 53, plain Claude Code 52. On six public
+libraries both passed the same tests. It cost 1.8 to 2 times less when Claude Code is used with a
+claude.ai subscription, and 1.4 to 1.6 times less when it is used with an API key, both counted at
+API prices. It was often slower.**
 [Benchmark results and their limits](#benchmark-results).
 
 **Status: early.** Built for and measured in **Claude Code** with Claude Opus and Claude Haiku.
@@ -21,11 +22,14 @@ It uses two models, and you choose both:
 - the **thinker**, a strong model, decides what to do and writes the code;
 - the **searcher**, a cheap model, finds things in the project for the thinker.
 
-The thinker never reads the whole project. Each of its steps is a fresh call that sees only the
-task, its own notepad, a list of what was done, the lines of code it asked for (its "desk", of a
-fixed size) and the result of its last actions. It writes down what it needs to remember; the
-searcher finds the rest. Ordinary code, not a model, copies lines from your files and applies the
-edits.
+The thinker never reads the whole project. It sees the task, the lines of code it asked for (its
+"desk") and the result of its last actions. The searcher finds the rest. Ordinary code, not a model,
+copies lines from your files and applies the edits.
+
+With Claude Code, the steps of one task are one conversation, so the thinker keeps what it has read
+and pays little for it again. If there are more than about five minutes between two steps, or the
+conversation gets long, it starts afresh from its notepad, a list of what was done and its desk, which
+then has a fixed size. With every other service each step is such a fresh start.
 
 ## Benchmark results
 
@@ -33,9 +37,29 @@ Claude Opus + Claude Haiku against plain Claude Code on Opus, in US dollars at A
 
 **What plain Claude Code costs depends on how you sign in.** On a claude.ai subscription it keeps its
 cache for one hour; with an API key, for five minutes, which is
-[cheaper to store](https://code.claude.com/docs/en/prompt-caching). desk-agent stores nothing in the
-cache, so its price is the same either way. All our runs were on a subscription. The API key figures
-are those same runs with the price worked out again, not new runs.
+[cheaper to store](https://code.claude.com/docs/en/prompt-caching). desk-agent uses the five-minute
+cache, which [made longer tasks cheaper](RESULTS.md#one-conversation-instead-of-fresh-calls). In the
+runs on the six libraries and our own tasks it did not yet store anything, so its price there is the
+same either way. All our runs were on a subscription. The API key figures are those same runs with the
+price worked out again, not new runs.
+
+### Real bug fixes: SWE-bench Verified
+
+58 real bugs from six Python projects (Django, SymPy, Sphinx, xarray, pytest and Pylint), checked by
+the benchmark's hidden tests, one run each:
+
+| tasks | fixed: desk-agent | fixed: plain | desk-agent | plain, subscription | plain, API key | times cheaper |
+|---|---:|---:|---:|---:|---:|---|
+| 33 marked over an hour | **29** | 28 | **$10.25** | $22.06 | $17.60 | 2.2 / 1.7 |
+| 25 marked 15 minutes to an hour | **24** | 24 | **$5.48** | $10.11 | $8.06 | 1.8 / 1.5 |
+| **all 58** | **53** | 52 | **$15.73** | $32.17 | $25.66 | 2.0 / 1.6 |
+
+One more bug fixed with one run each is chance: read it as a tie in quality. The time for a task was
+about the same (median 208 against 205 seconds). We ran it on Windows and left out 13 tasks that could
+not be checked there, so **these numbers cannot be compared with published SWE-bench scores**. The
+models may have seen these bugs in training. [How it was run](RESULTS.md#swe-bench-verified-58-real-bug-fixes).
+
+### Six libraries written again
 
 On [Commit0](https://github.com/commit-0/commit0), where six public libraries have their function
 bodies removed and both sides write them again, three runs each:
@@ -144,6 +168,9 @@ python agent.py --merge --root path/to/project --test "python -m unittest"
   has just changed. Started from a chat, this is the only command it can run.
 - **Parts of your files are sent to the services you choose.** Files named like secrets (`.env`,
   `*.key`, `*password*` and similar) are skipped; secrets written inside source files are not.
+- With Claude Code, the conversation of a task, with the lines it read, is kept by Claude Code in your
+  home folder (`~/.claude/projects/`) while the task runs, and removed when it ends. If the program is
+  killed, a folder with `desk-talk` in its name stays there.
 - It keeps its notes, job history and backups in `.quotegate/` inside your project. Add that folder
   to your `.gitignore`.
 - There is no cost limit unless you give one. On a subscription it comes out of your usage limit.
@@ -186,8 +213,8 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 
 ## Known limits
 
-- Measured on small and medium Python programs and a few tasks in one project. Large codebases and
-  other languages are not measured.
+- Measured on small and medium Python programs, a few tasks in one project and single bug fixes in
+  larger ones (SWE-bench). Long work in a large codebase and other languages are not measured.
 - It reads text source files up to 20 MB each. A file over 500 KB (usually data, a lock file or a
   bundle) gets few places in a search. Reading a big file the first time takes about a second per MB
   on a desktop PC; after an edit only the changed part is worked out again. Very long lines, as in

@@ -1,12 +1,14 @@
 """Offline tests: the models are faked, so these cost nothing."""
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import agent
 import loop
+import quotegate as q
 import scout
 
 CODE = "LIMIT = 11\n\n\ndef ok(n):\n    return n < LIMIT\n"
@@ -21,16 +23,23 @@ class Fake:
 
     def __init__(self, *boss, output_lines="LINES: none", cost=0.001):
         self.boss, self.output_lines, self.cost = list(boss), output_lines, cost
-        self.prompts, self.outputs = [], []
+        self.prompts, self.outputs, self.systems, self.went_on = [], [], [], []
 
-    def __call__(self, model, system, prompt):
+    def __call__(self, model, system, prompt, talk=None):
         if system == scout.SYSTEM:
             return "LINES: app.py:1-5", usage()
         if system == agent.OUTPUT_SYSTEM:
             self.outputs.append(prompt)
             return self.output_lines, usage()
         self.prompts.append(prompt)
-        return self.boss.pop(0), usage(self.cost)
+        self.systems.append(system)
+        self.went_on.append(bool(talk and talk.id))
+        if talk:
+            talk.id, talk.last, talk.size = "x", time.monotonic(), 0
+        reply = self.boss.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply, usage(self.cost)
 
 
 def edit(old, new, name="app.py"):
@@ -53,6 +62,80 @@ class HelperTest(unittest.TestCase):
         self.assertIn("app.py", boss.prompts[0])
         self.assertIn("1| line 0", boss.prompts[1])
         self.assertIn("2000| line 1999", boss.prompts[1])
+
+
+class ConversationTest(unittest.TestCase):
+    """The steps as one conversation: each message holds only what is new."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "app.py").write_text(CODE)
+        self.chat = q.Talk()
+        self.addCleanup(self.chat.close)
+
+    def go(self, *replies):
+        self.fake = Fake(*replies)
+        result = agent.run(self.root, "Raise it", llm=self.fake, chat=self.chat, confirm=lambda command: True)
+        self.assertTrue(result["finished"], result["report"])
+        return self.fake.prompts
+
+    def test_later_messages_have_only_what_is_new(self):
+        (self.root / "b.py").write_text("B = 1\n")
+        first, second, third = self.go("SHOW: b.py:1", "NOTE: seen", "DONE: ok")
+        self.assertIn("TASK: Raise it", first)
+        self.assertIn("1| LIMIT = 11", first)
+        self.assertNotIn("LIMIT", second)
+        self.assertNotIn("TASK", second)
+        self.assertIn("1| B = 1", second)
+        self.assertNotIn("B = 1", third)
+        self.assertEqual(self.fake.systems[0], agent.CHAT_SYSTEM)
+        self.assertEqual(self.fake.went_on, [False, True, True])
+
+    def test_its_own_edit_is_not_sent_back(self):
+        _, second = self.go(edit("LIMIT = 11", "LIMIT = 12"), "DONE: ok")
+        self.assertNotIn("LIMIT = 12", second)
+
+    def test_what_a_command_changed_is_news(self):
+        _, second = self.go("CHECK: python\n@@NEW\nopen('app.py', 'a').write('LAST = 9\\n')\n@@END", "DONE: ok")
+        self.assertIn("6| LAST = 9", second)
+        self.assertNotIn("LIMIT", second)
+
+    def test_lines_asked_for_by_name_are_sent_again(self):
+        _, second = self.go("SHOW: app.py:1", "DONE: ok")
+        self.assertIn("1| LIMIT = 11", second)
+        self.assertNotIn("return n", second)
+
+    def test_a_cold_or_long_conversation_starts_afresh_with_the_desk(self):
+        for late in ({"last": -10_000.0}, {"size": q.Talk.LONG}):
+            real = Fake.__call__
+
+            def then_cold(fake, model, system, prompt, talk=None):
+                answer = real(fake, model, system, prompt, talk)
+                if talk:
+                    vars(talk).update(late)
+                return answer
+            with mock.patch.object(Fake, "__call__", then_cold):
+                _, second = self.go("NOTE: the plan", "DONE: ok")
+            self.assertEqual(self.fake.went_on, [False, False])
+            for part in ("TASK: Raise it", "the plan", "1| LIMIT = 11"):
+                self.assertIn(part, second)
+
+    def test_a_failed_call_is_tried_once_as_a_fresh_start(self):
+        prompts = self.go("NOTE: a", RuntimeError("no such conversation"), "DONE: ok")
+        self.assertEqual(self.fake.went_on, [False, True, False])
+        self.assertIn("1| LIMIT = 11", prompts[2])
+
+    def test_what_does_not_fit_in_a_message_can_be_asked_for_next(self):
+        (self.root / "big.py").write_text("".join(f"value_{n} = {n}\n" for n in range(300)))
+        with mock.patch.object(agent, "MESSAGE_CHARS", 2000):
+            prompts = self.go("SHOW: big.py:1-300", "SHOW: big.py:250-260", "DONE: ok")
+        self.assertIn("no room on the desk for big.py:", prompts[1])
+        self.assertIn("SHOW it in your next reply", prompts[1])
+        self.assertNotIn("value_299", prompts[1])
+        self.assertIn("250| value_249", prompts[2])
+        self.assertNotIn("value_10 ", prompts[2])
 
 
 class ProofTest(unittest.TestCase):

@@ -235,8 +235,8 @@ def child(spec_file):
     ask = models.llm(spec["config"]) or q.call_claude
     calls, refused = [], []
 
-    def llm(model, system, prompt, tools="", cwd=None, effort="medium"):
-        text, usage = ask(model, system, prompt, tools=tools, cwd=cwd, effort=effort)
+    def llm(model, system, prompt, tools="", cwd=None, effort="medium", **more):
+        text, usage = ask(model, system, prompt, tools=tools, cwd=cwd, effort=effort, **more)
         calls.append(dict(usage, role="searcher" if model == loop.WORKER_MODEL else "thinker"))
         return text, usage
 
@@ -247,11 +247,16 @@ def child(spec_file):
         return ok
 
     job = people.Job.new(spec["project"], spec["task"], "benchmark", False, False, questions=False, reader=None)
+    config = spec["config"]
+    chat = q.Talk() if not config or config["thinker"]["provider"] == "claude" else None  # as agent.py does
     try:
         result = agent.run(spec["project"], spec["task"], llm=llm, confirm=confirm, job=job,
-                           session=loop.Memory(Path(spec["session"])))
+                           session=loop.Memory(Path(spec["session"])), chat=chat)
     except Exception as error:  # recorded, so the money already spent is not lost
         result = {"report": f"{type(error).__name__}: {error}"}
+    finally:
+        if chat:
+            chat.close()
     Path(spec["out"]).write_text(json.dumps(
         {"calls": calls, "refused": len(refused), "report": str(result.get("report"))[-1500:]},
         default=str), encoding="utf-8")

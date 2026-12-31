@@ -1,5 +1,7 @@
 """Offline tests: the models are faked, so these cost nothing."""
+import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,7 +32,7 @@ class Fake:
     def __init__(self, boss, lines="LINES: b.cpp:2-5"):
         self.boss, self.lines, self.prompts = list(boss), lines, []
 
-    def __call__(self, model, system, prompt):
+    def __call__(self, model, system, prompt, talk=None):
         if system == q.SELECTOR_SYSTEM:
             return "PICK: 1, 2", usage()
         if system == loop.WORKER_SYSTEM:
@@ -46,7 +48,7 @@ class Scout:
         self.boss, self.helper, self.prompts, self.seen, self.systems = list(boss), list(helper), [], [], []
         self.checks, self.checked = list(checks), []
 
-    def __call__(self, model, system, prompt):
+    def __call__(self, model, system, prompt, talk=None):
         if system == loop.CHECK_SYSTEM:
             self.checked.append(prompt)
             return self.checks.pop(0) if self.checks else "MISSING: none\nMEMORY: none", usage()
@@ -351,6 +353,33 @@ class LoopTest(unittest.TestCase):
             q.call_claude("m", "s", "p", tools="Read")
         self.assertEqual(run.call_args_list[0].kwargs["env"]["DISABLE_PROMPT_CACHING"], "1")
         self.assertIsNone(run.call_args_list[1].kwargs["env"])
+
+    def test_a_conversation_goes_on_and_only_its_new_cost_counts(self):
+        def said(cost, tokens):
+            return mock.Mock(stdout=json.dumps({
+                "result": "ok", "session_id": "abc", "total_cost_usd": cost, "usage": {"input_tokens": 70},
+                "modelUsage": {"m": {"inputTokens": tokens, "outputTokens": 1}}}))
+        talk = q.Talk()
+        self.addCleanup(talk.close)
+        with mock.patch.object(q.subprocess, "run", side_effect=[said(1.0, 100), said(1.25, 130)]) as run:
+            q.call_claude("m", "s", "p", talk=talk)
+            usage = q.call_claude("m", "s", "p", talk=talk)[1]
+        first, second = run.call_args_list
+        self.assertNotIn("--resume", first.args[0])
+        self.assertNotIn("--no-session-persistence", first.args[0])
+        self.assertEqual(second.args[0][-2:], ["--resume", "abc"])
+        self.assertEqual(first.kwargs["cwd"], second.kwargs["cwd"])
+        self.assertNotIn("DISABLE_PROMPT_CACHING", second.kwargs["env"])
+        self.assertEqual((usage["cost"], usage["input"], talk.size), (0.25, 30, 70))
+
+    def test_closing_a_conversation_removes_its_file_and_no_other(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(q.os.environ, CLAUDE_CONFIG_DIR=home):
+            talk = q.Talk()
+            mine = Path(home, "projects", "C--Temp-" + re.sub(r"\W|_", "-", Path(talk.folder).name))
+            other = Path(home, "projects", "C--work")
+            mine.mkdir(parents=True), other.mkdir()
+            talk.close()
+            self.assertEqual((mine.exists(), other.exists(), Path(talk.folder).exists()), (False, True, False))
 
     def test_scout_searches_then_code_copies_its_lines(self):
         fake = Scout(["ANSWER: ok"], ["GREP: saveSlot\nGREP: eraseSlot", "I think it is 8.\nLINES: b.cpp:3-4, no.cpp:1-2"])

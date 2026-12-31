@@ -230,9 +230,11 @@ def llm(config):
         return q.call_claude
     roles = {loop.BOSS_MODEL: config["thinker"], loop.WORKER_MODEL: config["searcher"]}
 
-    def call(model, system, prompt, tools="", cwd=None, effort="medium"):
+    def call(model, system, prompt, tools="", cwd=None, effort="medium", talk=None):
         if tools:
             raise failed("this can only be done with Claude Code")
         entry = roles.get(model) or {**config["thinker"], "model": model}  # --model names another thinker
+        if talk and entry["provider"] == "claude":  # only Claude Code can go on with a conversation
+            return q.call_claude(entry["model"], system, prompt, effort=effort, talk=talk)
         return PROVIDERS[entry["provider"]](entry, system, prompt, effort)
     return call

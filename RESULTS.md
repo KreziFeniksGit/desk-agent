@@ -2,7 +2,7 @@
 
 All of it with Claude Opus 5.6 (thinker, medium effort) and Claude Haiku 5.5 (searcher) through
 Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
-These are small samples: apart from the first table, most numbers are one run.
+These are small samples: apart from the Commit0 tables, most numbers are one run.
 
 **Which cache price.** All runs were on a claude.ai subscription, where plain Claude Code keeps its
 cache for one hour. With an API key it
@@ -10,7 +10,50 @@ cache for one hour. With an API key it
 cheaper: $5 instead of $8 per million tokens on Opus 5.6
 ([prices](https://platform.claude.com/docs/en/about-claude/pricing)). Plain's figures below are at the
 one-hour price unless they say otherwise. The five-minute figures come from the token counts of the
-same runs, not from new runs. desk-agent stores nothing in the cache, so its figures do not change.
+same runs, not from new runs. desk-agent now uses the five-minute cache (see
+[this comparison](#one-conversation-instead-of-fresh-calls)). In the runs made before that it stored
+nothing, so those figures of its do not change.
+
+## SWE-bench Verified: 58 real bug fixes
+
+[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified) takes real bug
+reports from open-source Python projects. A fix counts when the tests that came with the real one pass
+and the old tests still do. Neither side sees those tests or the real fix.
+
+**Which tasks.** All tasks on pure-Python projects that the benchmark marks as taking over an hour
+(41), and a fixed random sample of 30 marked 15 minutes to an hour. Of these 71, 58 could be checked on
+our computer: the new tests fail without the real fix and pass with it, and at least 80% of the old
+tests run. The other 13 are left out.
+
+**How.** Each side got the issue text in its own copy of the project without its git history. Both
+could run only Python commands. Plain Claude Code ran as `claude -p --safe-mode` on Opus 5.6, medium
+effort, with Read, Edit, Write, Grep, Glob and Bash. desk-agent was this version, with Opus 5.6 medium
+and Haiku 5.5. One run each.
+
+| | desk-agent | plain Claude Code |
+|---|---:|---:|
+| fixed | 53 of 58 | 52 of 58 |
+| price, plain keeping its cache for one hour | $15.73 | $32.17 |
+| price, both keeping it for five minutes | $15.73 | $25.66 |
+| time, all tasks added up | 312 min | 384 min |
+| time, median task | 208 s | 205 s |
+| Opus calls (desk-agent) and turns (plain) | 184 | 1,087 |
+| text sent to Opus, in tokens | 3.8 million | 20.7 million |
+
+- Only desk-agent fixed `xarray-6938`, `django-12325` and `django-13212`; only plain fixed
+  `sympy-20438` and `django-14011`.
+- desk-agent was cheaper on 54 of the 58 tasks at the five-minute price. The median task cost it 65% of
+  what it cost plain.
+- Haiku's share of desk-agent's price is $0.51. So the saving is mostly fewer Opus calls and less text,
+  and this run does not show how much of it needs the cheap searcher.
+- Plain had 155 commands refused by the permission rules, desk-agent 11. That probably cost plain
+  something. On the 6 tasks where plain had none refused, the price ratio was about the same.
+- The five-minute price only changes what storing text costs. It assumes plain's cache would not have
+  expired between two turns.
+- Run on Windows, not in the official containers, so the scores cannot be compared with published
+  ones. The models may have seen these bugs and their fixes in training.
+- Times were measured with one to three tasks running at once.
+- The script that ran this is not in this repository.
 
 ## Commit0: six public libraries, three runs each
 
@@ -153,6 +196,30 @@ those 4 Haiku had named the right lines but left the folder out of the path, and
 them away. That is fixed now: the same 3 answers give their lines. The four tasks were not run again
 with that fix, so its effect on cost is not measured.
 
+### One conversation instead of fresh calls
+
+The thinker used to get a fresh call for every step, and on tasks whose files do not fit on its desk it
+read some of them again. Now the steps are one conversation that uses the five-minute cache. Both
+versions ran at the same time on fresh copies; the hidden tests are the same for both:
+
+| task | before: cost, steps | after: cost, steps | hidden tests, before / after |
+|---|---|---|---|
+| two new features, run 1 | $0.74, 4 | $0.65, 4 | all / all |
+| two new features, run 2 | $1.08, 7 | $0.72, 3 | all / all |
+| `simpy` | $0.96, 7 | $0.67, 5 | 136 / 137 of 137 |
+| `voluptuous` | $0.91, 6 | $0.76, 4 | 148 / 148 of 148 |
+| `cachetools` | $0.21, 2 | $0.23, 2 | 215 / 215 of 215 |
+| **all** | **$3.90, 26** | **$3.02, 18** | |
+
+That is 22% cheaper and 17% faster in total, and project text read a second time fell from about 27,800
+to 6,400 characters.
+
+The limits: one run each, or two. Short tasks get slightly dearer, because storing text costs a quarter
+more than sending it. Against the three earlier runs of `simpy` ($0.69 to $0.84) and `voluptuous`
+($0.77 to $0.93) the gain is smaller than in this table. None of the ten runs in the table was long enough to be started afresh.
+Two of the runs after the change (feature run 1 and `simpy`) had half as much room for new lines in one
+message as the version that is here now.
+
 ### The task's own words in messages
 
 One sentence was added to the thinker's instructions: error messages, output and names use the words
@@ -182,7 +249,7 @@ about 92% of it.
 
 ## Not measured
 
-Other models, other services, macOS and Linux, large codebases, languages other than Python to any
-serious extent. [bench/](bench/README.md) is there to change that. It is the public version of the
+Other models, other services, macOS and Linux, long work in large codebases, languages other than
+Python to any serious extent. [bench/](bench/README.md) is there to change that. It is the public version of the
 script behind the first table, not the identical one, and it has only been run with stand-in
 models.

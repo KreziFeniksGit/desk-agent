@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -426,20 +427,66 @@ def find_program(name):
     return None
 
 
-def call_claude(model, system, prompt, tools="", cwd=None, effort="medium"):
-    """One fresh, isolated call: no history, no CLAUDE.md, no plugins, no memory."""
+class Talk:
+    """One conversation that several calls continue, so that the model keeps what it has read. What was
+    sent before is read back from the prompt cache at a twentieth to a tenth of the price; the cache
+    lasts five minutes from the last use. Claude Code keeps the conversation in a file in the user's
+    home folder; close() removes it."""
+    WARM = 280       # seconds; a little less than the cache lasts
+    LONG = 120_000   # tokens; a longer conversation is started afresh
+
+    def __init__(self):
+        self.folder = tempfile.mkdtemp(prefix="desk-talk-")  # calls find a conversation by their folder
+        self.start_afresh()
+
+    def start_afresh(self):
+        self.id, self.last, self.size = None, 0.0, 0
+        self.counted = {}  # Claude Code reports the cost and tokens of the whole conversation so far
+
+    def only_new(self, usage):
+        """The usage of the last call alone."""
+        new = {name: usage[name] - self.counted.get(name, 0) for name in usage}
+        self.counted = usage
+        return new
+
+    def goes_on(self):
+        return bool(self.id) and self.size < self.LONG and time.monotonic() - self.last < self.WARM
+
+    def close(self):
+        name = os.path.basename(self.folder)  # made up by mkdtemp, so nothing else has it
+        home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        kept = re.sub(r"[^0-9A-Za-z]", "-", name)
+        for folder in (home / "projects").glob("*" + kept):
+            shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.start_afresh()
+
+
+def call_claude(model, system, prompt, tools="", cwd=None, effort="medium", talk=None):
+    """One isolated call: no CLAUDE.md, no plugins, no memory, and no history except that of talk."""
     # Never the bare name: Windows would then also look for it in the current folder, the project.
     program = find_program("claude") or os.path.join(os.sep, "not-found", "claude")
     command = [program, "-p", "--model", model, "--safe-mode",
                "--tools", tools, "--strict-mcp-config", "--disable-slash-commands",
-               "--no-session-persistence", "--system-prompt", system,
-               "--effort", effort, "--output-format", "json"]
+               "--system-prompt", system, "--effort", effort, "--output-format", "json"]
+    if talk is None:
+        command.append("--no-session-persistence")
+    elif talk.id:
+        command += ["--resume", talk.id]
     if tools:
         command += ["--allowedTools", tools]
     # A one-shot call never reads its prompt cache back, and writing it costs twice the input
     # price. With tools the call has several turns that do read it, so the cache stays on.
     env = None if tools else {**os.environ, "DISABLE_PROMPT_CACHING": "1"}
-    for attempt in (1, 2):
+    if talk:
+        env = {name: value for name, value in os.environ.items()
+               if not name.startswith("DISABLE_PROMPT_CACHING")}
+        env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"  # an hour costs more to write than it saves here
+        cwd = talk.folder
+    # a second try of a conversation could put the same message in it twice; the caller starts afresh
+    tries = 1 if talk and talk.id else 2
+    began = time.monotonic()
+    for attempt in range(1, tries + 1):
         with tempfile.TemporaryDirectory() as empty:
             try:
                 done = subprocess.run(command, input=prompt, capture_output=True, text=True,
@@ -457,18 +504,28 @@ def call_claude(model, system, prompt, tools="", cwd=None, effort="medium"):
             problem = (done.stderr or done.stdout)[-400:]
         if "Not logged in" in problem:  # trying again cannot help
             raise RuntimeError(f"claude call failed: {SIGN_IN}")
-        if attempt == 2:
+        if attempt == tries:
             raise RuntimeError(f"claude call failed: {problem}")
         time.sleep(5)
     used = data.get("modelUsage", {}).values()
     cached = sum(m.get("cacheReadInputTokens", 0) for m in used)  # part of the input
-    service = data.get("duration_api_ms")  # without the time the claude program took to start
-    return data.get("result", ""), {**({"cached": cached} if cached else {}),
-        **({"api_ms": service} if service else {}),
-        "calls": 1, "turns": data.get("num_turns", 1), "cost": data.get("total_cost_usd", 0.0),
-        "input": sum(m.get("inputTokens", 0) + m.get("cacheReadInputTokens", 0)
-                     + m.get("cacheCreationInputTokens", 0) for m in used),
-        "output": sum(m.get("outputTokens", 0) for m in used)}
+    if talk:
+        last = data.get("usage", {})
+        talk.id, talk.last = data.get("session_id"), began
+        talk.size = sum(last.get(name) or 0 for name in (
+            "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+    usage = {"cached": cached,
+             "api_ms": data.get("duration_api_ms") or 0,  # without the time the program took to start
+             "cost": data.get("total_cost_usd", 0.0),
+             "input": sum(m.get("inputTokens", 0) + m.get("cacheReadInputTokens", 0)
+                          + m.get("cacheCreationInputTokens", 0) for m in used),
+             "output": sum(m.get("outputTokens", 0) for m in used)}
+    if talk:
+        usage = talk.only_new(usage)
+    for name in ("cached", "api_ms"):
+        if not usage[name]:
+            del usage[name]
+    return data.get("result", ""), {"calls": 1, "turns": data.get("num_turns", 1), **usage}
 
 
 def add_usage(total, one):
