@@ -5,10 +5,10 @@ A coding agent that keeps the strong model's context small, so long work on a pr
 You give it a task. It does the work without loading your project into your chat, tells you which
 files it changed, and can undo them.
 
-**On 58 real bug fixes from SWE-bench Verified it fixed 53, plain Claude Code 52. On six public
-libraries both passed the same tests. It cost 1.8 to 2 times less when Claude Code is used with a
-claude.ai subscription, and 1.4 to 1.6 times less when it is used with an API key, both counted at
-API prices. It was often slower.**
+**On 58 real bug fixes from SWE-bench Verified it fixed 53, plain Claude Code on Opus 52. On six
+public libraries both passed the same tests. It cost 1.8 to 2 times less when Claude Code is used with
+a claude.ai subscription, and 1.4 to 1.6 times less when it is used with an API key, both counted at
+API prices. It was often slower. Plain Claude Code on Sonnet cost less than desk-agent and fixed 47.**
 [Benchmark results and their limits](#benchmark-results).
 
 **Status: early.** Built for and measured in **Claude Code** with Claude Opus and Claude Haiku.
