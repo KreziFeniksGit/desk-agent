@@ -215,9 +215,9 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 
 - Measured on small and medium Python programs, a few tasks in one project and single bug fixes in
   larger ones (SWE-bench). Long work in a large codebase and other languages are not measured.
-- Against a cheaper model used on its own: on six of those bug fixes, plain Claude Code on Sonnet 5.6
-  cost less than desk-agent and fixed one fewer. Too few tasks to say which is the better buy
-  ([details](RESULTS.md#six-of-them-again-opus-as-searcher-and-plain-sonnet)).
+- A cheaper model on its own costs less. On the same 58 bug fixes, plain Claude Code on Sonnet 5.6
+  cost a third less than desk-agent at the five-minute cache price (17% less as run), and fixed 47
+  against 53 ([details](RESULTS.md#the-same-58-with-plain-sonnet)).
 - It reads text source files up to 20 MB each. A file over 500 KB (usually data, a lock file or a
   bundle) gets few places in a search. Reading a big file the first time takes about a second per MB
   on a desktop PC; after an edit only the changed part is worked out again. Very long lines, as in

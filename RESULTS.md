@@ -70,11 +70,33 @@ searcher's place, and plain Claude Code on Sonnet 5.6 medium.
 - Plain is priced here with a five-minute cache. With one hour it was $3.65 on Opus and $1.71 on Sonnet.
 - **The cheap searcher matters.** With Opus searching, the agent cost 44% more. About three quarters of
   what it saved against plain Opus on these six went away.
-- **Plain Sonnet cost less than desk-agent** and fixed one task fewer. Six tasks cannot show which of
-  the two fixes more, so we do not claim desk-agent is a better buy than Sonnet alone.
+- **Plain Sonnet cost less than desk-agent** and fixed one task fewer. The run on all 58 is below.
 - One run each, so read small differences as noise. Four of the tasks run a second time with Haiku
   cost $0.82 against $0.88, and single tasks moved by about a quarter.
 - The times say little: those four tasks took 16 minutes in one Haiku run and 33 in the other.
+
+### The same 58 with plain Sonnet
+
+Plain Claude Code on Sonnet 5.6 medium, run the same way on all 58, a day later and one task at a time.
+
+| | desk-agent | plain, Opus | plain, Sonnet |
+|---|---:|---:|---:|
+| fixed, of 58 | 53 | 52 | 47 |
+| fixed, of the 33 marked over an hour | 29 | 28 | 25 |
+| price of 57 tasks, five-minute cache | $14.48 | $24.04 | $9.63 |
+| price of 57 tasks, plain keeping its cache for one hour | $14.48 | $30.20 | $12.00 |
+| time, median task | 208 s | 205 s | 102 s |
+
+- **Sonnet cost less:** a third less than desk-agent at the five-minute price, cheaper on 51 of the 57
+  tasks, and 17% less at the price it ran with. It was also about twice as fast on the median task.
+- **desk-agent fixed more:** six tasks Sonnet did not (`django-12325`, `django-15252`, `xarray-6938`,
+  `pylint-8898`, `sympy-14248`, `sympy-17630`), and Sonnet fixed none that desk-agent missed.
+- For each fixed bug, at the five-minute price, Sonnet cost $0.21 and desk-agent $0.28.
+- One Sonnet run hit the one-hour limit after making a change that passed. It counts as fixed, but no
+  price was recorded, so that task is left out of the prices for all three.
+- Sonnet had 109 commands refused by the permission rules, which may have raised its price. On the 13
+  tasks with none refused it cost about half as much as desk-agent.
+- One run each.
 
 ## Commit0: six public libraries, three runs each
 
