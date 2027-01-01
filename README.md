@@ -218,6 +218,11 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
 - A cheaper model on its own costs less. On the same 58 bug fixes, plain Claude Code on Sonnet 5.6
   cost a third less than desk-agent at the five-minute cache price (17% less as run), and fixed 47
   against 53 ([details](RESULTS.md#the-same-58-with-plain-sonnet)).
+- It has no web search: it works on files on your computer. For looking things up in documents you
+  have there, use a plain model instead. On 20 questions over made-up records, plain Haiku answered
+  19 for less than a tenth of desk-agent's cost, and plain Sonnet answered all 20, faster than
+  desk-agent and cheaper at the five-minute cache price
+  ([details](RESULTS.md#lookups-in-documents-use-a-plain-model)).
 - It reads text source files up to 20 MB each. A file over 500 KB (usually data, a lock file or a
   bundle) gets few places in a search. Reading a big file the first time takes about a second per MB
   on a desktop PC; after an edit only the changed part is worked out again. Very long lines, as in

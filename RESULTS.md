@@ -290,6 +290,41 @@ correct for $0.03 from plain Haiku. We had set the bar at 70% of plain Opus's pr
 it came in at 70.1%. At the five-minute price plain Opus would be about $0.88, which puts the agent at
 about 92% of it.
 
+## Lookups in documents: use a plain model
+
+Two sets of ten questions about the made-up records of a small water cooperative, all Markdown files,
+so that no model could know the answers beforehand. The second set is messier: rules that changed
+partway through the year, a temporary exception, a false instrument reading, a replaced hour meter, an
+invoice paid twice, counts across many files (226 files, 781 KB; the first had 306 files, 409 KB).
+"Plain" is Claude Code at medium effort searching the files itself.
+
+These were searches through files on disk, **not web searches**. desk-agent has no web search, and
+nothing here says how it or the plain models would do on the web.
+
+| | desk-agent | plain, Haiku 5.5 | plain, Sonnet 5.6 | plain, Opus 5.6 |
+|---|---|---|---|---|
+| First set: correct | 10/10 | 10/10 | 10/10 | 10/10 |
+| cost, five-minute cache | $0.58 | $0.03 | $0.53 | $1.12 |
+| cost as run | $0.58 | $0.04 | $0.73 | $1.60 |
+| median time a question | 32 s | 13 s | 14 s | 15 s |
+| Second set: correct | 10/10 | 9/10 | 10/10, twice | not run |
+| cost, five-minute cache | $1.14 | $0.06 | $0.82 and $0.89 | not run |
+| cost as run | $1.14 | $0.08 | $1.11 and $1.19 | not run |
+| median time a question | 56 s | 22 s | 20 s and 22 s | not run |
+
+- **Haiku cost far less than anything else** and missed one question of 20: asked which pumps were
+  overdue for service, it named one of the four.
+- **Sonnet got every question right,** in all three of its runs.
+- **Both were two to three times as fast as desk-agent.**
+- **Sonnet against desk-agent on cost:** at the five-minute price Sonnet cost 8% less on the first set,
+  and 29% and 22% less in its two runs on the second. As run on a subscription, where plain Claude Code
+  uses the one-hour cache, desk-agent was cheaper on the first set and about the same on the second.
+- We wrote both the records and the questions. Each ran once, except Sonnet on the second set. In the
+  first set three right answers were at first marked wrong for their wording; we widened the patterns
+  and regraded the saved answers.
+- Not tested: Opus handing the searching to Sonnet sub-agents. The records and the script for these two
+  sets are not in this repository.
+
 ## Not measured
 
 Other models, other services, macOS and Linux, long work in large codebases, languages other than
