@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="520" viewBox="0 0 760 520" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Six of the SWE-bench tasks, run again</title>
+<rect width="760" height="520" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Six of the SWE-bench tasks, run again</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">desk-agent</text>
+<rect x="129" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="146" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">plain Claude Code</text>
+<text x="20" y="96" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Bugs fixed, of 6</text>
+<text x="240" y="119.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Haiku searching</text>
+<path d="M250,106h296.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-296.0z" fill="#2a78d6"/>
+<text x="557.0" y="119.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">5</text>
+<text x="240" y="146.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Opus searching</text>
+<path d="M250,133h296.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-296.0z" fill="#2a78d6"/>
+<text x="557.0" y="146.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">5</text>
+<text x="240" y="173.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M250,160h296.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-296.0z" fill="#a3a29a"/>
+<text x="557.0" y="173.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">5</text>
+<text x="240" y="200.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Sonnet</text>
+<path d="M250,187h236.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-236.0z" fill="#a3a29a"/>
+<text x="497.0" y="200.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">4</text>
+<path d="M249.5,102V209" stroke="#dcdbd4"/>
+<text x="20" y="244" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Price, five-minute cache</text>
+<text x="240" y="267.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Haiku searching</text>
+<path d="M250,254h220.4a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-220.4z" fill="#2a78d6"/>
+<text x="481.4" y="267.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.77</text>
+<text x="240" y="294.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Opus searching</text>
+<path d="M250,281h319.2a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-319.2z" fill="#2a78d6"/>
+<text x="580.2" y="294.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$2.55</text>
+<text x="240" y="321.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M250,308h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#a3a29a"/>
+<text x="617.0" y="321.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$2.84</text>
+<text x="240" y="348.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Sonnet</text>
+<path d="M250,335h169.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-169.7z" fill="#a3a29a"/>
+<text x="430.7" y="348.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.37</text>
+<path d="M249.5,250V357" stroke="#dcdbd4"/>
+<text x="20" y="392" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Time, all six</text>
+<text x="240" y="415.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Haiku searching</text>
+<path d="M250,402h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#2a78d6"/>
+<text x="617.0" y="415.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">48 min</text>
+<text x="240" y="442.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent, Opus searching</text>
+<path d="M250,429h191.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-191.0z" fill="#2a78d6"/>
+<text x="452.0" y="442.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">26 min</text>
+<text x="240" y="469.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M250,456h326.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-326.0z" fill="#a3a29a"/>
+<text x="587.0" y="469.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">44 min</text>
+<text x="240" y="496.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Sonnet</text>
+<path d="M250,483h341.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-341.0z" fill="#a3a29a"/>
+<text x="602.0" y="496.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">46 min</text>
+<path d="M249.5,398V505" stroke="#dcdbd4"/>
+</svg>

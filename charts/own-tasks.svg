@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 760 360" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Our own tasks: price</title>
+<rect width="760" height="360" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Our own tasks: price</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">desk-agent</text>
+<rect x="129" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="146" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">plain Claude Code</text>
+<text x="20" y="79" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Plain Claude Code at subscription prices. Read RESULTS.md for the limits of these runs.</text>
+<text x="20" y="112" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Single tasks (less is better)</text>
+<text x="240" y="145.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">a small feature with tests</text>
+<path d="M250,122h10.6a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-10.6z" fill="#2a78d6"/>
+<text x="271.6" y="135.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.10</text>
+<path d="M250,142h25.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-25.3z" fill="#a3a29a"/>
+<text x="286.3" y="155.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.20</text>
+<text x="240" y="192.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">four small bugs, total</text>
+<path d="M250,169h92.6a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-92.6z" fill="#2a78d6"/>
+<text x="353.6" y="182.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.66</text>
+<path d="M250,189h253.6a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-253.6z" fill="#a3a29a"/>
+<text x="514.6" y="202.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.76</text>
+<text x="240" y="239.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">two new features</text>
+<path d="M250,216h117.5a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-117.5z" fill="#2a78d6"/>
+<text x="378.5" y="229.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.83</text>
+<path d="M250,236h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#a3a29a"/>
+<text x="617.0" y="249.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$2.46</text>
+<path d="M249.5,118V258" stroke="#dcdbd4"/>
+<text x="20" y="293" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Long work, its own scale</text>
+<text x="240" y="326.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">17 stages</text>
+<path d="M250,303h229.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-229.7z" fill="#2a78d6"/>
+<text x="490.7" y="316.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$5.03</text>
+<path d="M250,323h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#a3a29a"/>
+<text x="617.0" y="336.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$7.72 to $7.78</text>
+<path d="M249.5,299V345" stroke="#dcdbd4"/>
+</svg>

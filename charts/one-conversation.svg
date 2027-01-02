@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="367" viewBox="0 0 760 367" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>One conversation instead of fresh calls: price</title>
+<rect width="760" height="367" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">One conversation instead of fresh calls: price</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">after the changes</text>
+<rect x="178" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="195" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">before</text>
+<text x="20" y="79" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">In total $3.02 after against $3.90 before: 22% cheaper, with the same hidden tests passed or one more.</text>
+<text x="20" y="112" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Less is better</text>
+<text x="240" y="145.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">two features, run 1</text>
+<path d="M250,122h212.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-212.7z" fill="#2a78d6"/>
+<text x="473.7" y="135.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.65</text>
+<path d="M250,142h242.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-242.7z" fill="#a3a29a"/>
+<text x="503.7" y="155.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.74</text>
+<text x="240" y="192.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">two features, run 2</text>
+<path d="M250,169h236.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-236.0z" fill="#2a78d6"/>
+<text x="497.0" y="182.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.72</text>
+<path d="M250,189h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#a3a29a"/>
+<text x="617.0" y="202.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.08</text>
+<text x="240" y="239.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">simpy</text>
+<path d="M250,216h219.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-219.3z" fill="#2a78d6"/>
+<text x="480.3" y="229.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.67</text>
+<path d="M250,236h316.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-316.0z" fill="#a3a29a"/>
+<text x="577.0" y="249.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.96</text>
+<text x="240" y="286.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">voluptuous</text>
+<path d="M250,263h249.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-249.3z" fill="#2a78d6"/>
+<text x="510.3" y="276.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.76</text>
+<path d="M250,283h299.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-299.3z" fill="#a3a29a"/>
+<text x="560.3" y="296.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.91</text>
+<text x="240" y="333.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">cachetools</text>
+<path d="M250,310h72.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-72.7z" fill="#2a78d6"/>
+<text x="333.7" y="323.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.23</text>
+<path d="M250,330h66.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-66.0z" fill="#a3a29a"/>
+<text x="327.0" y="343.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.21</text>
+<path d="M249.5,118V352" stroke="#dcdbd4"/>
+</svg>

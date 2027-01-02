@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="367" viewBox="0 0 760 367" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>The four small bugs again: price</title>
+<rect width="760" height="367" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">The four small bugs again: price</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">after the changes</text>
+<rect x="178" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="195" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">before</text>
+<text x="20" y="79" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">The changes did not make these tasks cheaper. With so few runs the difference can be chance.</text>
+<text x="20" y="112" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Less is better</text>
+<text x="240" y="145.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">bug 1</text>
+<path d="M250,122h58.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-58.7z" fill="#2a78d6"/>
+<text x="319.7" y="135.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.23</text>
+<path d="M250,142h53.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-53.3z" fill="#a3a29a"/>
+<text x="314.3" y="155.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.21</text>
+<text x="240" y="192.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">bug 2</text>
+<path d="M250,169h83.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-83.3z" fill="#2a78d6"/>
+<text x="344.3" y="182.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.32</text>
+<path d="M250,189h88.7a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-88.7z" fill="#a3a29a"/>
+<text x="349.7" y="202.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.34</text>
+<text x="240" y="239.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">bug 3</text>
+<path d="M250,216h45.1a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-45.1z" fill="#2a78d6"/>
+<text x="306.1" y="229.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.18</text>
+<path d="M250,236h77.8a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-77.8z" fill="#a3a29a"/>
+<text x="338.8" y="249.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.30</text>
+<text x="240" y="286.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">bug 4</text>
+<path d="M250,263h156.9a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-156.9z" fill="#2a78d6"/>
+<text x="417.9" y="276.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.59</text>
+<path d="M250,283h83.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-83.3z" fill="#a3a29a"/>
+<text x="344.3" y="296.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.32</text>
+<text x="240" y="333.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">all four</text>
+<path d="M250,310h356.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-356.0z" fill="#2a78d6"/>
+<text x="617.0" y="323.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.32</text>
+<path d="M250,330h315.1a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-315.1z" fill="#a3a29a"/>
+<text x="576.1" y="343.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.17</text>
+<path d="M249.5,118V352" stroke="#dcdbd4"/>
+</svg>
