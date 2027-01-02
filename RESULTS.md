@@ -339,6 +339,30 @@ about 25% cheaper, and runs 1 and 2 go from 6% cheaper to 16% dearer.
 not side by side. The agent was also improved while we were looking at these three problems, so
 they flatter it.
 
+### Subagents: tried, and not added
+
+We tried letting the thinker start subagents (`--subagents`, on the branch
+[`claude/subagents`](https://github.com/kreziofu/desk-agent/tree/claude/subagents), not in this
+version), and ran the 5 stages of `xjq` four ways, on Linux, once each. "Forced" added one sentence
+to every stage's task, for both sides: "You must use subagents for this stage: give the
+implementation to at least one subagent (you choose its model), then check its work yourself."
+
+| | agent | agent, forced | plain | plain, forced |
+|---|---|---|---|---|
+| final tests (of 167) | 160 | 160 | 160 | 161 |
+| tests after every stage (of 459) | 437 | 440 | 437 | 441 |
+| price | $1.18 | $1.44 | $1.64 | $3.32 |
+| minutes | 7 | 9 | 7 | 21 |
+
+- With `--subagents` and no forcing, the thinker never started one: $1.18 and 160 of 167, as without
+  the flag.
+- Forced, each side used one subagent in every stage. The agent chose Sonnet four times and Haiku
+  once, plain chose Sonnet every time.
+- The agent paid 22% more and plain about twice as much. With one run, differences of 1 to 4 tests
+  are probably noise.
+
+One small program does not tell what happens on much larger work.
+
 ### Is it only the long chat that is expensive?
 
 We also ran plain with a new chat for every stage, on 13 of the stages:
