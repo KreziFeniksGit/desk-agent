@@ -98,6 +98,100 @@ Plain Claude Code on Sonnet 5.6 medium, run the same way on all 58, a day later 
   tasks with none refused it cost about half as much as desk-agent.
 - One run each.
 
+### The same 58 with Sonnet as the thinker
+
+desk-agent again, with Sonnet 5.6 medium as the thinker in place of Opus and Haiku 5.5 still
+searching. Same version of the agent as in the first run, one task at a time, one run each.
+
+| | desk-agent, Opus | desk-agent, Sonnet | plain, Opus | plain, Sonnet |
+|---|---:|---:|---:|---:|
+| fixed, of 58 | 53 | 44 | 52 | 47 |
+| price of 57 tasks, five-minute cache | $14.48 | $7.12 | $24.04 | $9.63 |
+| time, median task | 208 s | 138 s | 205 s | 102 s |
+| time, all tasks added up | 312 min | 223 min | 384 min | 336 min |
+
+- **Fewer fixed than plain Sonnet:** 44 against 47. Only this setup fixed `xarray-6938`, `pylint-8898`, `sympy-17630`;
+  only plain Sonnet fixed `django-10554`, `django-13212`, `django-16560`, `sphinx-9229`, `sphinx-9602`, `sympy-13852`.
+- **Cheaper than plain Sonnet:** 26% less in total at the five-minute price, and cheaper on
+  42 of the 57 tasks.
+- **Slower on a typical task:** median 138 s against 102 s. The totals point the other way because a few
+  plain Sonnet tasks ran very long, one of them into the one-hour limit. The first run, with Opus, had
+  one to three tasks running at once.
+- **Against Opus as the thinker:** 49% of the price, 9 fewer fixed, and it fixed nothing that Opus missed.
+- The Sonnet thinker needed more calls than Opus, 299 against 184, and was sent 6.5 million tokens
+  against 3.8 million.
+- On the six tasks that plain Sonnet passed and this setup failed, plain Sonnet's saved fixes were
+  graded again the same day and still passed.
+- One run each, so a difference of three fixes could be noise.
+
+<details>
+<summary>All 58 tasks, each setup</summary>
+
+✓ fixed, ✗ not fixed, then price (five-minute cache) and time. A dash means no price was recorded.
+
+| task | desk-agent, Opus | desk-agent, Sonnet | plain, Opus | plain, Sonnet |
+|---|---|---|---|---|
+| `django-10554` | ✓ $0.39, 258 s | ✗ $0.09, 130 s | ✓ $0.39, 123 s | ✓ $0.27, 2213 s |
+| `django-10973` | ✓ $0.12, 152 s | ✓ $0.06, 104 s | ✓ $0.17, 61 s | ✓ $0.05, 33 s |
+| `django-11848` | ✓ $0.08, 137 s | ✓ $0.04, 93 s | ✓ $0.14, 55 s | ✓ $0.07, 47 s |
+| `django-11885` | ✓ $0.21, 233 s | ✓ $0.13, 158 s | ✓ $0.33, 206 s | ✓ $0.13, 223 s |
+| `django-12262` | ✓ $0.09, 85 s | ✓ $0.05, 102 s | ✓ $0.11, 48 s | ✓ $0.06, 50 s |
+| `django-12325` | ✓ $0.18, 255 s | ✗ $0.06, 129 s | ✗ $0.19, 225 s | ✗ $0.05, 48 s |
+| `django-13128` | ✓ $0.19, 119 s | ✓ $0.11, 121 s | ✓ $0.36, 197 s | ✓ $0.07, 64 s |
+| `django-13212` | ✓ $0.36, 249 s | ✗ $0.13, 162 s | ✗ $0.48, 272 s | ✓ $0.11, 160 s |
+| `django-13344` | ✓ $0.24, 269 s | ✓ $0.11, 316 s | ✓ $0.46, 204 s | ✓ $0.13, 225 s |
+| `django-13837` | ✓ $0.13, 162 s | ✓ $0.07, 119 s | ✓ $0.33, 680 s | ✓ $0.14, 82 s |
+| `django-13925` | ✓ $0.11, 135 s | ✓ $0.05, 95 s | ✓ $0.13, 125 s | ✓ $0.07, 43 s |
+| `django-14007` | ✓ $0.13, 191 s | ✓ $0.08, 121 s | ✓ $0.21, 112 s | ✓ $0.08, 50 s |
+| `django-14011` | ✗ $0.37, 602 s | ✗ $0.16, 199 s | ✓ $0.71, 1051 s | ✗ $0.25, 267 s |
+| `django-14053` | ✓ $0.17, 142 s | ✓ $0.07, 125 s | ✓ $0.36, 157 s | ✓ $0.07, 61 s |
+| `django-14631` | ✓ $0.14, 195 s | ✓ $0.08, 202 s | ✓ $0.29, 223 s | ✓ $0.11, 139 s |
+| `django-14672` | ✓ $0.14, 116 s | ✓ $0.07, 94 s | ✓ $0.13, 60 s | ✓ $0.03, 23 s |
+| `django-15128` | ✓ $0.42, 574 s | ✓ $0.20, 193 s | ✓ $0.44, 179 s | ✓ $0.28, 2147 s |
+| `django-15161` | ✓ $0.22, 239 s | ✓ $0.16, 185 s | ✓ $0.37, 180 s | ✓ $0.16, 88 s |
+| `django-15252` | ✓ $0.46, 676 s | ✗ $0.08, 124 s | ✓ $0.47, 690 s | ✗ $0.16, 492 s |
+| `django-15268` | ✓ $0.16, 188 s | ✓ $0.11, 156 s | ✓ $0.36, 120 s | ✓ $0.13, 79 s |
+| `django-15503` | ✓ $0.18, 221 s | ✓ $0.08, 137 s | ✓ $0.27, 87 s | ✓ $0.07, 37 s |
+| `django-15629` | ✓ $0.43, 317 s | ✓ $0.26, 244 s | ✓ $0.87, 252 s | ✓ $0.39, 203 s |
+| `django-15957` | ✓ $0.55, 338 s | ✓ $0.24, 189 s | ✓ $0.76, 241 s | ✓ $0.46, 187 s |
+| `django-16263` | ✗ $0.41, 379 s | ✗ $0.21, 202 s | ✗ $0.99, 994 s | ✗ $0.33, 127 s |
+| `django-16560` | ✓ $0.36, 383 s | ✗ $0.19, 211 s | ✓ $0.40, 173 s | ✓ $0.24, 112 s |
+| `django-16631` | ✓ $0.23, 322 s | ✓ $0.07, 139 s | ✓ $0.27, 240 s | ✓ $0.12, 98 s |
+| `django-16661` | ✓ $0.14, 301 s | ✓ $0.08, 182 s | ✓ $0.11, 127 s | ✓ $0.06, 157 s |
+| `django-16901` | ✓ $0.07, 110 s | ✓ $0.07, 109 s | ✓ $0.17, 73 s | ✓ $0.11, 63 s |
+| `django-17084` | ✓ $0.11, 159 s | ✓ $0.08, 117 s | ✓ $0.34, 152 s | ✓ $0.10, 54 s |
+| `xarray-6599` | ✓ $0.13, 90 s | ✓ $0.08, 93 s | ✓ $0.29, 161 s | ✓ $0.18, 104 s |
+| `xarray-6938` | ✓ $0.12, 132 s | ✓ $0.06, 93 s | ✗ $0.21, 125 s | ✗ $0.16, 494 s |
+| `xarray-6992` | ✗ $0.24, 106 s | ✗ $0.06, 79 s | ✗ $0.37, 251 s | ✗ $0.10, 84 s |
+| `xarray-7393` | ✓ $0.17, 164 s | ✓ $0.08, 110 s | ✓ $0.34, 416 s | ✓ $0.08, 87 s |
+| `pylint-8898` | ✓ $0.11, 131 s | ✓ $0.06, 99 s | ✓ $0.37, 395 s | ✗ $0.22, 308 s |
+| `pytest-5787` | ✓ $0.23, 267 s | ✓ $0.13, 337 s | ✓ $0.37, 497 s | ✓ $0.21, 317 s |
+| `pytest-6197` | ✓ $0.46, 1456 s | ✓ $0.14, 238 s | ✓ $0.64, 1538 s | ✓ $0.17, 1103 s |
+| `pytest-7236` | ✓ $0.09, 65 s | ✓ $0.08, 137 s | ✓ $0.21, 87 s | ✓ $0.09, 77 s |
+| `pytest-7490` | ✓ $0.18, 88 s | ✓ $0.07, 51 s | ✓ $0.21, 90 s | ✓ $0.06, 54 s |
+| `sphinx-7590` | ✓ $0.26, 195 s | ✓ $0.11, 106 s | ✓ $0.38, 151 s | ✓ $0.12, 82 s |
+| `sphinx-7757` | ✓ $0.13, 73 s | ✓ $0.06, 62 s | ✓ $0.13, 44 s | ✓ $0.07, 32 s |
+| `sphinx-8056` | ✓ $0.17, 103 s | ✓ $0.07, 76 s | ✓ $0.29, 62 s | ✓ $0.11, 51 s |
+| `sphinx-8548` | ✓ $0.50, 363 s | ✓ $0.20, 146 s | ✓ $0.93, 330 s | ✓ $0.38, 143 s |
+| `sphinx-8593` | ✓ $0.10, 111 s | ✓ $0.06, 69 s | ✓ $0.21, 101 s | ✓ $0.10, 63 s |
+| `sphinx-9229` | ✓ $0.21, 128 s | ✗ $0.18, 152 s | ✓ $0.56, 206 s | ✓ $0.12, 74 s |
+| `sphinx-9461` | ✓ $0.55, 250 s | ✓ $0.28, 205 s | ✓ $0.96, 1044 s | ✓ $0.24, 126 s |
+| `sphinx-9602` | ✓ $0.37, 180 s | ✗ $0.09, 79 s | ✓ $0.44, 214 s | ✓ $0.21, 92 s |
+| `sympy-12489` | ✓ $0.37, 333 s | ✓ $0.26, 296 s | ✓ $0.49, 421 s | ✓ $0.21, 232 s |
+| `sympy-13091` | ✓ $1.25, 1230 s | ✓ $0.68, 2015 s | ✓ $1.62, 2263 s | ✓ -, 3600 s |
+| `sympy-13852` | ✓ $0.35, 425 s | ✗ $0.18, 477 s | ✓ $0.59, 1019 s | ✓ $0.21, 195 s |
+| `sympy-13878` | ✓ $0.76, 792 s | ✓ $0.44, 1205 s | ✓ $1.12, 335 s | ✓ $0.65, 1293 s |
+| `sympy-14248` | ✓ $0.41, 297 s | ✗ $0.20, 245 s | ✓ $0.89, 233 s | ✗ $0.39, 190 s |
+| `sympy-14531` | ✓ $0.51, 1223 s | ✓ $0.34, 661 s | ✓ $0.70, 1654 s | ✓ $0.40, 881 s |
+| `sympy-15349` | ✓ $0.09, 133 s | ✓ $0.05, 88 s | ✓ $0.08, 73 s | ✓ $0.08, 740 s |
+| `sympy-16597` | ✓ $0.42, 1994 s | ✓ $0.19, 1137 s | ✓ $1.37, 1730 s | ✓ $0.24, 1587 s |
+| `sympy-17630` | ✓ $0.23, 248 s | ✓ $0.15, 181 s | ✓ $0.35, 358 s | ✗ $0.18, 99 s |
+| `sympy-18199` | ✗ $0.08, 139 s | ✗ $0.06, 132 s | ✗ $0.10, 107 s | ✗ $0.08, 90 s |
+| `sympy-20438` | ✗ $0.33, 338 s | ✗ $0.18, 205 s | ✓ $0.66, 1692 s | ✗ $0.20, 306 s |
+| `sympy-21379` | ✓ $0.12, 185 s | ✓ $0.07, 143 s | ✓ $0.18, 159 s | ✓ $0.07, 81 s |
+
+</details>
+
 ## Commit0: six public libraries, three runs each
 
 [Commit0](https://github.com/commit-0/commit0) takes real Python libraries, empties the bodies of
