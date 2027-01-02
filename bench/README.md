@@ -3,6 +3,9 @@
 Both sides build the same three programs stage by stage (17 stages in all), each in its own folder.
 After every stage the tests of all stages so far run on a copy. Neither side sees the tests.
 
+The run on real bug fixes has its own script: see
+[SWE-bench Verified](#swe-bench-verified-real-bug-fixes) below.
+
 ## Read this first
 
 - **This runs code written by a model, and tests downloaded from the internet, on your computer,
@@ -91,3 +94,52 @@ Code or Codex (`claude --version`, `codex --version`). Look through the file fir
 of each side's reports, which may mention folders on your computer.
 
 One run per setup is noisy. Two or three tell much more.
+
+## SWE-bench Verified: real bug fixes
+
+`swebench.py` is a cleaned copy of the script behind the SWE-bench figures in
+[RESULTS.md](../RESULTS.md). It gives the desk agent and plain Claude Code the same bug reports from
+six Python projects. A fix counts when the tests that came with the real one pass and the old tests
+still do.
+
+**Read this first.**
+
+- It runs code written by a model, the code of the six projects and packages from PyPI on your
+  computer, with nobody watching. Use a spare computer, a virtual machine or a container if you can.
+- The list of tasks, which holds the real fixes, is in `bench/data/` while the models work. They work
+  in your temp folder and are not told where it is, but nothing stops a program from reading it.
+- It is expensive. Our run of both sides cost about $48 at API prices and 12 hours of work, less by
+  the clock with `--parallel`. Start with `--limit 1`.
+- We ran it on Windows only. The Linux and macOS paths are untested.
+
+You need Python 3.12 or newer, `git`, Claude Code signed in, and `uv`
+(`python -m pip install uv`). From the project folder:
+
+```
+python bench/swebench.py fetch
+python bench/swebench.py setup --parallel 3
+python bench/swebench.py run --name main --limit 1
+python bench/swebench.py report --name main
+```
+
+- `fetch` downloads the task list from Hugging Face and clones the six projects (about 800 MB).
+- `setup` calls no model. It builds an environment for each project version, which takes more disk
+  space, and keeps the tasks where the real fix passes on your computer.
+- `run` without `--limit` does all of them. Run the same command again to go on after a stop; finished
+  tasks are kept. To stop, make a file `bench/results/swebench/stop`, and delete it before going on.
+- `grade --name main` applies the saved fixes again and reruns the tests, calling no model.
+
+Plain Sonnet, Sonnet in the thinker's place, and all three in one table:
+
+```
+python bench/swebench.py run --name sonnet --sides plain --plain claude-sonnet-5-6
+python bench/swebench.py run --name sonnet-thinker --sides agent --thinker claude-sonnet-5-6
+python bench/swebench.py report --name main,sonnet,sonnet-thinker
+```
+
+The `5-min` column is the price had the cache been kept for five minutes, as with an API key. The
+script runs the agent that is in this folder; our figures came from the agent as it was at commit
+`251f07f`.
+
+Before you send results, look through `bench/results/swebench/`: reports and test logs name folders on
+your computer.

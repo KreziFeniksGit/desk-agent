@@ -55,7 +55,8 @@ and Haiku 5.5. One run each.
 - Run on Windows, not in the official containers, so the scores cannot be compared with published
   ones. The models may have seen these bugs and their fixes in training.
 - Times were measured with one to three tasks running at once.
-- The script that ran this is not in this repository.
+- [bench/swebench.py](bench/swebench.py) is a cleaned copy of the script that ran this. See
+  [how to run it](bench/README.md#swe-bench-verified-real-bug-fixes).
 
 ### Six of them again: Opus as searcher, and plain Sonnet
 
