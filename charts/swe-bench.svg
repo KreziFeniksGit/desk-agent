@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="385" viewBox="0 0 760 385" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>SWE-bench Verified, 58 tasks</title>
+<rect width="760" height="385" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">SWE-bench Verified, 58 tasks</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">desk-agent</text>
+<rect x="129" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="146" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">plain Claude Code</text>
+<text x="20" y="96" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Tasks fixed</text>
+<text x="145" y="119.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M155,106h448.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-448.3z" fill="#2a78d6"/>
+<text x="614.3" y="119.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">53</text>
+<text x="145" y="146.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain</text>
+<path d="M155,133h439.8a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-439.8z" fill="#a3a29a"/>
+<text x="605.8" y="146.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">52</text>
+<path d="M154.5,102V155" stroke="#dcdbd4"/>
+<text x="20" y="190" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Total cost</text>
+<text x="145" y="213.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M155,200h238.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-238.0z" fill="#2a78d6"/>
+<text x="404.0" y="213.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$15.73</text>
+<text x="145" y="240.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, subscription</text>
+<path d="M155,227h491.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-491.0z" fill="#a3a29a"/>
+<text x="657.0" y="240.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$32.17</text>
+<text x="145" y="267.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, API key</text>
+<path d="M155,254h390.8a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-390.8z" fill="#a3a29a"/>
+<text x="556.8" y="267.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$25.66</text>
+<path d="M154.5,196V276" stroke="#dcdbd4"/>
+<text x="20" y="311" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Median time per task</text>
+<text x="145" y="334.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M155,321h491.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-491.0z" fill="#2a78d6"/>
+<text x="657.0" y="334.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">208 s</text>
+<text x="145" y="361.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain</text>
+<path d="M155,348h483.9a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-483.9z" fill="#a3a29a"/>
+<text x="649.9" y="361.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">205 s</text>
+<path d="M154.5,317V370" stroke="#dcdbd4"/>
+</svg>

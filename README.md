@@ -33,7 +33,8 @@ then has a fixed size. With every other service each step is such a fresh start.
 
 ## Benchmark results
 
-Claude Opus + Claude Haiku against plain Claude Code on Opus, in US dollars at API prices.
+Unless a table says otherwise: Claude Opus + Claude Haiku against plain Claude Code on Opus, in US
+dollars at API prices.
 
 **What plain Claude Code costs depends on how you sign in.** On a claude.ai subscription it keeps its
 cache for one hour; with an API key, for five minutes, which is
@@ -48,6 +49,8 @@ price worked out again, not new runs.
 58 real bugs from six Python projects (Django, SymPy, Sphinx, xarray, pytest and Pylint), checked by
 the benchmark's hidden tests, one run each:
 
+![Chart: bugs fixed, price and median time on all 58, desk-agent against plain Claude Code](charts/swe-bench.svg)
+
 | tasks | fixed: desk-agent | fixed: plain | desk-agent | plain, subscription | plain, API key | times cheaper |
 |---|---:|---:|---:|---:|---:|---|
 | 33 marked over an hour | **29** | 28 | **$10.25** | $22.06 | $17.60 | 2.2 / 1.7 |
@@ -59,10 +62,47 @@ about the same (median 208 against 205 seconds). We ran it on Windows and left o
 not be checked there, so **these numbers cannot be compared with published SWE-bench scores**. The
 models may have seen these bugs in training. [How it was run](RESULTS.md#swe-bench-verified-58-real-bug-fixes).
 
+#### With Claude Sonnet
+
+The same 58 bugs with Sonnet 5.6: alone in Claude Code, and as the thinker in desk-agent.
+
+![Chart: bugs fixed, price and median time with Opus and with Sonnet](charts/swe-bench-sonnet.svg)
+
+| | desk-agent, Opus | desk-agent, Sonnet | plain, Opus | plain, Sonnet |
+|---|---:|---:|---:|---:|
+| fixed, of 58 | **53** | 44 | 52 | 47 |
+| price of 57 tasks, five-minute cache | $14.48 | **$7.12** | $24.04 | $9.63 |
+| time, median task | 208 s | 138 s | 205 s | **102 s** |
+
+- **Plain Sonnet cost a third less than desk-agent with Opus** and was about twice as fast. It fixed
+  six bugs fewer.
+- **Sonnet as the thinker was the cheapest and fixed the fewest.** It cost 26% less than plain Sonnet
+  and fixed three bugs fewer. With one run each, three bugs could be chance.
+- One plain Sonnet run has no recorded price, so that task is left out of all four prices.
+  [Every task](RESULTS.md#the-same-58-with-sonnet-as-the-thinker).
+
+#### Does the cheap searcher matter?
+
+Six of the 58 tasks, picked at random, with Opus in the searcher's place:
+
+![Chart: bugs fixed, price and time on six tasks](charts/swe-bench-six.svg)
+
+| six tasks | fixed | price | time |
+|---|---:|---:|---:|
+| desk-agent, Haiku searching | 5 of 6 | **$1.77** | 48 min |
+| desk-agent, Opus searching | 5 of 6 | $2.55 | 26 min |
+| plain Claude Code, Opus | 5 of 6 | $2.84 | 44 min |
+| plain Claude Code, Sonnet | 4 of 6 | $1.37 | 46 min |
+
+It does: with Opus searching, desk-agent cost 44% more. Prices are at the five-minute cache. One run
+each, so read small differences as noise.
+
 ### Six libraries written again
 
 On [Commit0](https://github.com/commit-0/commit0), where six public libraries have their function
 bodies removed and both sides write them again, three runs each:
+
+![Chart: price per run on six libraries](charts/commit0.svg)
 
 | library | desk-agent | plain, subscription | plain, API key | times cheaper | tests passed, both sides |
 |---|---:|---:|---:|---:|---|
@@ -79,26 +119,75 @@ these popular libraries in training. [The setup and every run](RESULTS.md).
 
 Our own tasks:
 
+![Chart: price of our own tasks](charts/own-tasks.svg)
+
 | task | desk-agent | plain Claude Code | times cheaper | how well |
 |---|---:|---:|---:|---|
 | a small feature with tests | **$0.10** | $0.20 | 2.0 | both passed all tests |
 | four small bugs in a 297-file project, total | **$0.66** | $1.76 | 2.7 | both passed every check |
 | two new features in the same project | **$0.83** | $2.46 | 3.0 | both passed 32 of 32 checks |
-| 17 stages of growing three programs | **$5.03** | $7.72 to $7.78 | 1.5 | 528 against 532 and 533 of 566 final tests |
 
 The two-feature task was run more often: desk-agent cost $0.82 to $1.19 in six runs, plain Claude
 Code $2.06 and $2.46 in two.
 
-This table has plain Claude Code at subscription prices. With an API key the gaps are smaller: about
-1.5 times on the small feature and 1.3 times on the 17 stages. The $2.06 two-feature run would be
-$1.62. The $1.76 and $2.46 figures were not worked out again.
+This table has plain Claude Code at subscription prices. With an API key the gap on the small feature
+is about 1.5 times, and the $2.06 two-feature run would be $1.62. The $1.76 and $2.46 figures were not
+worked out again.
 
-**Read these with care.** The samples are small, and most numbers in the second table are one run.
-There the agent was also improved while we were looking at some of the tasks, which flatters it, and
-it has changed since. The 297-file project is private, so those two rows cannot be rerun by others.
-The last row compares against plain runs made earlier, and earlier versions of the agent ranged there
-from 1% dearer to 18% cheaper (16% dearer to 6% cheaper with an API key). It is not cheaper at everything, and the chat you start it from costs
-something too. Details are in [RESULTS.md](RESULTS.md).
+**Read these with care.** The samples are small, and most numbers in this table are one run. The agent
+was also improved while we were looking at some of the tasks, which flatters it, and it has changed
+since. The 297-file project is private, so those two rows cannot be rerun by others.
+
+### Long work: 17 stages
+
+Three programs from [SlopCodeBench](https://github.com/gabeorlanski/scb-problems), each built in
+stages on the code of the stage before. Plain Claude Code keeps one chat from stage to stage.
+
+![Chart: price and final tests passed over 17 stages](charts/long-work.svg)
+
+| run | desk-agent | plain | final tests, of 566: desk-agent / plain | minutes: desk-agent / plain |
+|---|---:|---:|---|---|
+| 1, earlier version | $6.39 | $7.78 | 537 / 532 | 31 / 36 |
+| 2, earlier version | $7.79 | $7.72 | 533 / 533 | 38 / 36 |
+| 4, newest version | **$5.03** | not rerun | 528 / - | 27 / - |
+
+The newest version cost about 35% less than the plain runs made before it (25% with an API key) and
+passed 4 to 5 fewer final tests. It ran once, not side by side, and was improved while we were
+looking at these programs. Earlier versions ranged from 1% dearer to 18% cheaper (16% dearer to 6%
+cheaper with an API key). Run 3 is left out: a fault in our script stopped the agent from running
+its checks. We used our own script, so these numbers cannot be compared with the SlopCodeBench
+leaderboard.
+
+On 13 of the stages we also gave plain a new chat for every stage. That was not cheaper:
+
+![Chart: price and tests passed with one chat or a new chat for each stage](charts/long-chat.svg)
+
+| 13 stages | price | tests passed after each stage, of 1,305 |
+|---|---:|---:|
+| desk-agent | **$3.74** | 1,209 |
+| plain, one chat (mean of two runs) | $5.90 | 1,215 |
+| plain, new chat each stage | $7.35 | 1,228 |
+
+### Lookups in documents: use a plain model
+
+Two sets of ten questions about made-up records kept in files on disk. This is not web search.
+
+![Chart: correct answers, cost and time on document questions](charts/lookups.svg)
+
+| | desk-agent | plain, Haiku | plain, Sonnet | plain, Opus |
+|---|---|---|---|---|
+| first set: correct | 10/10 | 10/10 | 10/10 | 10/10 |
+| cost, five-minute cache | $0.58 | **$0.03** | $0.53 | $1.12 |
+| median time a question | 32 s | 13 s | 14 s | 15 s |
+| second set, harder: correct | 10/10 | 9/10 | 10/10, twice | not run |
+| cost, five-minute cache | $1.14 | **$0.06** | $0.82 and $0.89 | not run |
+| median time a question | 56 s | 22 s | 20 s and 22 s | not run |
+
+desk-agent is the wrong tool for this: at the five-minute cache price both cheaper models cost less,
+and both were two to three times as fast. [Details](RESULTS.md#lookups-in-documents-use-a-plain-model).
+
+Details of every test are in [RESULTS.md](RESULTS.md). desk-agent is not cheaper at everything, and the
+chat you start it from costs something too.
 
 ## Start here
 

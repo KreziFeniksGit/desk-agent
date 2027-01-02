@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="358" viewBox="0 0 760 358" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Task wording in messages, three small tasks</title>
+<rect width="760" height="358" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Task wording in messages, three small tasks</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">After the change</text>
+<rect x="171" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="188" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Before</text>
+<text x="20" y="96" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Errors named as in the task (of 30)</text>
+<text x="60" y="119.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">After</text>
+<path d="M70,106h576.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-576.0z" fill="#2a78d6"/>
+<text x="657.0" y="119.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">30</text>
+<text x="60" y="146.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Before</text>
+<path d="M70,133h247.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-247.3z" fill="#a3a29a"/>
+<text x="328.3" y="146.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">13</text>
+<path d="M69.5,102V155" stroke="#dcdbd4"/>
+<text x="20" y="190" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Correct results or refusals (of 36)</text>
+<text x="60" y="213.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">After</text>
+<path d="M70,200h576.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-576.0z" fill="#2a78d6"/>
+<text x="657.0" y="213.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">36</text>
+<text x="60" y="240.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Before</text>
+<path d="M70,227h576.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-576.0z" fill="#a3a29a"/>
+<text x="657.0" y="240.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">36</text>
+<path d="M69.5,196V249" stroke="#dcdbd4"/>
+<text x="20" y="284" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Cost, six runs</text>
+<text x="60" y="307.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">After</text>
+<path d="M70,294h576.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-576.0z" fill="#2a78d6"/>
+<text x="657.0" y="307.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.41</text>
+<text x="60" y="334.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Before</text>
+<path d="M70,321h561.9a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-561.9z" fill="#a3a29a"/>
+<text x="642.9" y="334.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.40</text>
+<path d="M69.5,290V343" stroke="#dcdbd4"/>
+</svg>

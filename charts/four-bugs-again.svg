@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="351" viewBox="0 0 760 351" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>Four small bugs, before and after</title>
+<rect width="760" height="351" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Four small bugs, before and after</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">After the change</text>
+<rect x="171" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="188" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Before</text>
+<text x="20" y="96" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Cost</text>
+<text x="73" y="129.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Bug 1</text>
+<path d="M83,106h94.8a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-94.8z" fill="#2a78d6"/>
+<text x="188.8" y="119.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.23</text>
+<path d="M83,126h86.2a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-86.2z" fill="#a3a29a"/>
+<text x="180.2" y="139.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.21</text>
+<text x="73" y="176.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Bug 2</text>
+<path d="M83,153h133.5a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-133.5z" fill="#2a78d6"/>
+<text x="227.5" y="166.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.32</text>
+<path d="M83,173h142.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-142.0z" fill="#a3a29a"/>
+<text x="236.0" y="186.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.34</text>
+<text x="73" y="223.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Bug 3</text>
+<path d="M83,200h73.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-73.3z" fill="#2a78d6"/>
+<text x="167.3" y="213.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.18</text>
+<path d="M83,220h124.9a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-124.9z" fill="#a3a29a"/>
+<text x="218.9" y="233.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.30</text>
+<text x="73" y="270.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">Bug 4</text>
+<path d="M83,247h249.4a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-249.4z" fill="#2a78d6"/>
+<text x="343.4" y="260.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.59</text>
+<path d="M83,267h133.5a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-133.5z" fill="#a3a29a"/>
+<text x="227.5" y="280.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$0.32</text>
+<text x="73" y="317.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">All four</text>
+<path d="M83,294h563.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-563.0z" fill="#2a78d6"/>
+<text x="657.0" y="307.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.32</text>
+<path d="M83,314h498.6a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-498.6z" fill="#a3a29a"/>
+<text x="592.6" y="327.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$1.17</text>
+<path d="M82.5,102V336" stroke="#dcdbd4"/>
+</svg>
