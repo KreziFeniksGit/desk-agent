@@ -48,8 +48,6 @@ price worked out again, not new runs.
 58 real bugs from six Python projects (Django, SymPy, Sphinx, xarray, pytest and Pylint), checked by
 the benchmark's hidden tests, one run each:
 
-![Chart: bugs fixed, price and median time on all 58, desk-agent against plain Claude Code](charts/swe-bench.svg)
-
 | tasks | fixed: desk-agent | fixed: plain | desk-agent | plain, subscription | plain, API key | times cheaper |
 |---|---:|---:|---:|---:|---:|---|
 | 33 marked over an hour | **29** | 28 | **$10.25** | $22.06 | $17.60 | 2.2 / 1.7 |
@@ -66,8 +64,6 @@ models may have seen these bugs in training. [How it was run](RESULTS.md#swe-ben
 On [Commit0](https://github.com/commit-0/commit0), where six public libraries have their function
 bodies removed and both sides write them again, three runs each:
 
-![Chart: price per run on six libraries](charts/commit0.svg)
-
 | library | desk-agent | plain, subscription | plain, API key | times cheaper | tests passed, both sides |
 |---|---:|---:|---:|---:|---|
 | `cachetools` | **$0.22** | $0.55 | $0.40 | 2.5 / 1.9 | 215 of 215 |
@@ -82,8 +78,6 @@ Costs are the mean of three runs. desk-agent took about 30% longer. Both models 
 these popular libraries in training. [The setup and every run](RESULTS.md).
 
 Our own tasks:
-
-![Chart: price of our own tasks](charts/own-tasks.svg)
 
 | task | desk-agent | plain Claude Code | times cheaper | how well |
 |---|---:|---:|---:|---|

@@ -30,8 +30,6 @@ could run only Python commands. Plain Claude Code ran as `claude -p --safe-mode`
 effort, with Read, Edit, Write, Grep, Glob and Bash. desk-agent was this version, with Opus 5.6 medium
 and Haiku 5.5. One run each.
 
-![Chart: bugs fixed, price and median time on all 58, desk-agent against plain Claude Code](charts/swe-bench.svg)
-
 | | desk-agent | plain Claude Code |
 |---|---:|---:|
 | fixed | 53 of 58 | 52 of 58 |
@@ -61,8 +59,6 @@ and Haiku 5.5. One run each.
 
 Six of the 58 tasks, picked at random, run two more ways: desk-agent with Opus 5.6 medium in the
 searcher's place, and plain Claude Code on Sonnet 5.6 medium.
-
-![Chart: bugs fixed, price and time on six tasks](charts/swe-bench-six.svg)
 
 | six tasks | fixed | price | time |
 |---|---:|---:|---:|
@@ -106,8 +102,6 @@ Plain Claude Code on Sonnet 5.6 medium, run the same way on all 58, a day later 
 
 desk-agent again, with Sonnet 5.6 medium as the thinker in place of Opus and Haiku 5.5 still
 searching. Same version of the agent as in the first run, one task at a time, one run each.
-
-![Chart: bugs fixed, price and median time for desk-agent and plain Claude Code, each with Opus and with Sonnet](charts/swe-bench-sonnet.svg)
 
 | | desk-agent, Opus | desk-agent, Sonnet | plain, Opus | plain, Sonnet |
 |---|---:|---:|---:|---:|
@@ -214,8 +208,6 @@ Scored: how many of the tests that the original library passes here also pass wi
 with the original tests put back. Plain Claude Code ran as `claude -p --safe-mode` on Opus 5.6, medium
 effort, with Read, Edit, Write, Grep, Glob and Bash; only Python commands were allowed for both sides.
 
-![Chart: price per run on six libraries](charts/commit0.svg)
-
 | library (commit) | desk-agent, three runs | plain Claude Code, three runs | tests passed, every run |
 |---|---|---|---|
 | `cachetools` (a0a7e2b) | $0.19, $0.20, $0.26 | $0.61, $0.50, $0.53 | 215 of 215 |
@@ -259,8 +251,6 @@ Plain is Claude Code with Opus, one chat resumed from stage to stage. The agent 
 `--session`. We ran them with our own script on our own machine, so **these numbers cannot be
 compared with the SlopCodeBench leaderboard**.
 
-![Chart: price and final tests passed over 17 stages](charts/long-work.svg)
-
 | run | agent | plain | final tests: agent / plain (of 566) | minutes: agent / plain |
 |---|---|---|---|---|
 | 1, earlier version | $6.39 | $7.78 | 537 / 532 | 31 / 36 |
@@ -283,8 +273,6 @@ they flatter it.
 
 We also ran plain with a new chat for every stage, on 13 of the stages:
 
-![Chart: price and tests passed with one chat or a new chat for each stage](charts/long-chat.svg)
-
 | | price | tests after every stage (of 1,305) |
 |---|---|---|
 | plain, new chat each stage | $7.35 | 1,228 |
@@ -303,8 +291,6 @@ With an API key that happens after five minutes instead of an hour. The five-min
 file count no such pause, so a user who stops to read or think would pay plain more than they show.
 
 ## Single tasks
-
-![Chart: price of single tasks](charts/single-tasks.svg)
 
 | task | agent | plain | note |
 |---|---|---|---|
@@ -331,8 +317,6 @@ The version before the changes and the one after them ran side by side on fresh 
 were planned; the cost limit stopped them after 11 runs before and 10 after. All 21 passed all 5
 checks. In the 10 pairs where both ran:
 
-![Chart: price of the four small bugs before and after](charts/four-bugs-again.svg)
-
 | bug | pairs | before | after |
 |---|---|---|---|
 | 1 | 3 | $0.21 | $0.23 |
@@ -354,8 +338,6 @@ with that fix, so its effect on cost is not measured.
 The thinker used to get a fresh call for every step, and on tasks whose files do not fit on its desk it
 read some of them again. Now the steps are one conversation that uses the five-minute cache. Both
 versions ran at the same time on fresh copies; the hidden tests are the same for both:
-
-![Chart: price before and after one conversation](charts/one-conversation.svg)
 
 | task | before: cost, steps | after: cost, steps | hidden tests, before / after |
 |---|---|---|---|
@@ -382,8 +364,6 @@ of the task. We wrote three small tasks for it (a rota, an account book, a packa
 five kinds of error that the task names, and fixed the expected words before running anything. Two
 runs of each, before and after:
 
-![Chart: errors worded as the task words them, right results and price, before and after](charts/task-words.svg)
-
 | | before | after |
 |---|---|---|
 | errors called what the task calls them | 13 of 30 | 30 of 30 |
@@ -404,13 +384,6 @@ correct for $0.03 from plain Haiku. We had set the bar at 70% of plain Opus's pr
 it came in at 70.1%. At the five-minute price plain Opus would be about $0.88, which puts the agent at
 about 92% of it.
 
-![Chart: correct answers and price for 15 questions](charts/questions.svg)
-
-| 15 questions | desk-agent | plain, Opus | plain, Haiku |
-|---|---:|---:|---:|
-| correct | 15 | 15 | 14 |
-| price as run | $0.81 | $1.15 | $0.03 |
-
 ## Lookups in documents: use a plain model
 
 Two sets of ten questions about the made-up records of a small water cooperative, all Markdown files,
@@ -421,8 +394,6 @@ invoice paid twice, counts across many files (226 files, 781 KB; the first had 3
 
 These were searches through files on disk, **not web searches**. desk-agent has no web search, and
 nothing here says how it or the plain models would do on the web.
-
-![Chart: correct answers, cost and time on document questions](charts/lookups.svg)
 
 | | desk-agent | plain, Haiku 5.5 | plain, Sonnet 5.6 | plain, Opus 5.6 |
 |---|---|---|---|---|
