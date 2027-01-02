@@ -47,6 +47,18 @@ SKIP_DIRS = {".git", ".pio", ".venv", "venv", "node_modules", "build", "dist",
              ".gradle", ".next", ".nuxt", ".svelte-kit", ".dart_tool", ".terraform", STATE_DIR}
 CACHE_MARK = "CACHEDIR.TAG"    # programs put this file in a folder that they can make again
 SECRET_NAMES = re.compile(r"(^\.env)|secret|credential|password|\.pem$|\.key$", re.I)
+# Code is often about passwords without holding one, so such a file is left out only if its whole name
+# says that it holds them. Data, settings and scripts are left out for the word anywhere in the name.
+SOURCE_EXTENSIONS = {
+    ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ino", ".m", ".mm", ".py", ".pyi", ".pyx",
+    ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".html",
+    ".css", ".scss", ".sass", ".less", ".java", ".kt", ".scala", ".groovy", ".go", ".rs", ".rb", ".php",
+    ".swift", ".cs", ".vb", ".fs", ".dart", ".lua", ".ex", ".exs", ".erl", ".hs", ".clj", ".ml", ".r",
+    ".jl", ".pl", ".pm", ".zig", ".nim", ".sol"}
+HOLDS_SECRETS = {"secret", "secrets", "credential", "credentials", "password", "passwords", "secretkey",
+                 "secretkeys", "secretsettings", "localsecrets", "appsecrets", "clientsecret",
+                 "clientsecrets"}     # without "_" and "-"
+ENVIRONMENTS = {"local", "dev", "development", "staging", "prod", "production"}  # as in secrets.prod.ts
 
 SELECTOR_SYSTEM = (
     "You choose which parts of a project another model will read to answer a question. "
@@ -124,12 +136,28 @@ def is_text(path):
     return path.suffix.lower() in EXTENSIONS or path.name.lower() in FILE_NAMES
 
 
-def project_files(root):
+def is_secret(name):
+    """Whether a file is left out, by its name, because it is likely to hold secrets."""
+    path = Path(name.lower())
+    if not SECRET_NAMES.search(path.name):
+        return False
+    if path.name.startswith(".env") or path.suffix not in SOURCE_EXTENSIONS:
+        return True  # keys and certificates end up here too
+    first, *rest = path.stem.lstrip("._").split(".")
+    return first.replace("_", "").replace("-", "") in HOLDS_SECRETS and set(rest) <= ENVIRONMENTS
+
+
+def project_files(root, hidden=None):
+    """hidden: a list that gets the files of a readable kind left out for their names."""
     for path in walk(root):
-        if (not is_text(path) or SECRET_NAMES.search(path.name)
-                or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES):
+        if not is_text(path) or not path.is_file():
             continue
-        yield path.relative_to(root).as_posix(), path
+        if is_secret(path.name):
+            if hidden is not None:
+                hidden.append(path.relative_to(root).as_posix())
+            continue
+        if path.stat().st_size <= MAX_FILE_BYTES:
+            yield path.relative_to(root).as_posix(), path
 
 
 DEFINITION = re.compile(

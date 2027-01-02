@@ -121,7 +121,7 @@ class LoopTest(unittest.TestCase):
                 self.assertIn("code found no definition", loop.Project(folder).about_names("saveSlot")[0])
 
     def test_unsearched_files_make_the_missing_note_careful(self):
-        (self.root / "password_policy.py").write_text("def convert():\n    pass\n", encoding="utf-8")
+        (self.root / "passwords.py").write_text("def convert():\n    pass\n", encoding="utf-8")
         note = loop.Project(self.root).about_names("convert()")[0]
         self.assertIn("1 code file(s) could not be searched", note)
 

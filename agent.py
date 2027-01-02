@@ -247,7 +247,7 @@ class Files:
             return None
         parts = path.relative_to(self.root).parts
         if any(part != part.rstrip(". ") or ":" in part or part.lower() in q.SKIP_DIRS
-               for part in parts) or q.SECRET_NAMES.search(path.name):
+               for part in parts) or q.is_secret(path.name):
             return None
         if people.forbidden("/".join(parts), self.never):
             return None
@@ -685,7 +685,8 @@ def find(project, desk, task, query, llm, used, fresh, found=None):
     lines = scout.matched(ranges, ran)
     if lines:
         body += ["Other lines its searches matched:"] + lines
-    return loop.search_report(project, query, ranges, "\n".join(body), scout.REPLY_CHARS)
+    report = loop.search_report(project, query, ranges, "\n".join(body), scout.REPLY_CHARS)
+    return report + unsearched(project)
 
 
 def grep(project, text):
@@ -695,14 +696,22 @@ def grep(project, text):
             for rel, lines in project.files.items()}
     hits = {rel: numbers for rel, numbers in hits.items() if numbers}
     if not wanted or not hits:
-        return "no line contains it"
+        return "no line contains it" + unsearched(project)
     parts = ["in " + ", ".join(f"{rel} ({len(numbers)})" for rel, numbers in hits.items())]
     found = [(rel, n) for rel, numbers in hits.items() for n in numbers]
     lines = [f"{rel}:{n}| {project.files[rel][n - 1].strip()[:OUTPUT_LINE]}"
              for rel, n in q.share(found, lambda hit: project.big_file(hit[0]), GREP_LINES)]
     if len(found) > GREP_LINES:
         lines.append(f"({len(found) - GREP_LINES} more lines not listed)")
-    return "\n".join(parts + lines)
+    return "\n".join(parts + lines) + unsearched(project)
+
+
+def unsearched(project):
+    """A line for the end of a search: without it, "not found" would also cover files never looked in."""
+    if not project.hidden:
+        return ""
+    more = f" and {len(project.hidden) - 5} more" if len(project.hidden) > 5 else ""
+    return f"\n(not searched, named like secrets: {', '.join(project.hidden[:5])}{more})"
 
 
 def time_line(times, whole):

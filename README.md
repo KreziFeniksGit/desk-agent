@@ -255,8 +255,10 @@ python agent.py --merge --root path/to/project --test "python -m unittest"
   command you allow runs as you, and may run code the agent has just written.
 - **`--test "COMMAND"` runs that command without asking**, as often as the agent wants, on code it
   has just changed. Started from a chat, this is the only command it can run.
-- **Parts of your files are sent to the services you choose.** Files named like secrets (`.env`,
-  `*.key`, `*password*` and similar) are skipped; secrets written inside source files are not.
+- **Parts of your files are sent to the services you choose.** Files named like secrets are skipped:
+  `.env`, `*.key` and `*.pem`; data, settings and scripts with `secret`, `password` or `credential`
+  in the name; and code files named just that, such as `secrets.py`. Other code is read, so a secret
+  written inside it is sent, for example in `db_password.py`. A search says which files it left out.
 - With Claude Code, the conversation of a task, with the lines it read, is kept by Claude Code in your
   home folder (`~/.claude/projects/`) while the task runs, and removed when it ends. If the program is
   killed, a folder with `desk-talk` in its name stays there.

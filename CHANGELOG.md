@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code about passwords or credentials, such as `password_validation.py`, is now searched and edited.
+  Before, any file with such a word in its name was left out, and a search could report that no line
+  matched. Code files named just `secrets.py`, `credentials.py` and the like are still left out, and
+  searches now say which files they did not look into.
 - With Claude Code, the steps of one task are now one conversation, so the thinker no longer forgets
   files and reads them again. In five pairs of runs the cost fell 22% with equal or better test results;
   the shortest task got 11% dearer (see RESULTS.md). Other services work as before.

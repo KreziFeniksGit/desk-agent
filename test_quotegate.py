@@ -107,6 +107,20 @@ class MemoryAndPipeline(unittest.TestCase):
         self.assertEqual((cards, dropped), ([], 1))
 
 
+class SecretNames(unittest.TestCase):
+    def test_code_about_passwords_is_read(self):
+        for name in ("password_validation.py", "password_reset_form.html", "SecretSanta.java",
+                     "credential_store.go", "password.service.ts", "secretsManager.js"):
+            self.assertFalse(q.is_secret(name), name)
+
+    def test_files_that_hold_secrets_are_not_read(self):
+        for name in ("secrets.py", "credentials.py", "Passwords.java", "_secrets.py", "local_secrets.py",
+                     "client-secrets.js", "secrets.prod.ts", "secret_key.rb", "credentials.json",
+                     "client_secret_123.json", "passwords.txt", "db_password.yaml", "set_password.sh",
+                     "users_passwords.sql", ".env", ".env.local", ".env.py", "server.key", "cert.pem"):
+            self.assertTrue(q.is_secret(name), name)
+
+
 class BigFiles(unittest.TestCase):
     def test_files_up_to_the_limit_are_read(self):
         with tempfile.TemporaryDirectory() as tmp:

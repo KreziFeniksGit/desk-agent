@@ -532,6 +532,35 @@ class AgentTest(unittest.TestCase):
         self.assertIn("app.py:1| LIMIT = 11", fake.prompts[1])
         self.assertIn("no line contains it", fake.prompts[2])
 
+    def test_grep_finds_code_about_passwords_and_says_what_it_did_not_search(self):
+        (self.root / "password_rules.py").write_text("def long_enough(p):\n    return len(p) > 8\n",
+                                                     encoding="utf-8")
+        (self.root / "secrets.py").write_text("API = 'do-not-send'\ndef long_enough(): pass\n",
+                                              encoding="utf-8")
+        fake = Fake("GREP: long_enough", "GREP: nowhere at all", "DONE: ok")
+        self.run_agent(fake)
+        note = "(not searched, named like secrets: secrets.py)"
+        self.assertIn("password_rules.py:1| def long_enough(p):", fake.prompts[1])
+        self.assertIn(note, fake.prompts[1])
+        self.assertIn("no line contains it\n" + note, fake.prompts[2])
+        self.assertNotIn("do-not-send", "".join(fake.prompts))
+
+    def test_a_search_by_the_helper_says_what_it_did_not_search_too(self):
+        (self.root / "secrets.py").write_text("LIMIT = 'do-not-send'\n", encoding="utf-8")
+        fake = Fake("FIND: where is the limit set", "DONE: ok")
+        self.run_agent(fake)
+        self.assertIn("(not searched, named like secrets: secrets.py)", fake.prompts[1])
+        self.assertNotIn("do-not-send", "".join(fake.prompts))
+
+    def test_code_about_passwords_can_be_edited_and_a_secrets_file_cannot(self):
+        (self.root / "password_rules.py").write_text("SHORTEST = 8\n", encoding="utf-8")
+        (self.root / "secrets.py").write_text("SHORTEST = 8\n", encoding="utf-8")
+        fake = Fake(edit("SHORTEST = 8", "SHORTEST = 12", "password_rules.py"),
+                    edit("SHORTEST = 8", "SHORTEST = 12", "secrets.py"), "DONE: ok", "DONE: ok")
+        self.run_agent(fake)
+        self.assertEqual((self.root / "password_rules.py").read_text(), "SHORTEST = 12\n")
+        self.assertEqual((self.root / "secrets.py").read_text(), "SHORTEST = 8\n")
+
     def test_dropped_lines_leave_the_desk(self):
         fake = Fake("DROP: app.py:1-3", "DROP: app.py", "DONE: ok")
         self.run_agent(fake)

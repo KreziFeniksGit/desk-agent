@@ -212,7 +212,8 @@ class Project:
         self.kept, self.files, self.chunks = {}, {}, []
         self.constants, self.functions, self.skipped, self._index = {}, {}, None, None
         self.big = set()         # files over q.BIG_FILE_BYTES
-        for rel, path in q.project_files(self.root):
+        self.hidden = []         # files left out because their names look like secrets
+        for rel, path in q.project_files(self.root, self.hidden):
             raw = path.read_bytes()
             digest, known = hashlib.sha256(raw).digest(), old.get(rel)
             if not known or known["digest"] != digest:  # the content decides, not the file's time
