@@ -6,6 +6,8 @@
   Before, any file with such a word in its name was left out, and a search could report that no line
   matched. Code files named just `secrets.py`, `credentials.py` and the like are still left out, and
   searches now say which files they did not look into.
+- Commands the agent runs in your project no longer get environment variables that look like keys,
+  tokens or passwords. `DESK_AGENT_KEEP=NAME,NAME` passes the ones your tests need.
 - With Claude Code, the steps of one task are now one conversation, so the thinker no longer forgets
   files and reads them again. In five pairs of runs the cost fell 22% with equal or better test results;
   the shortest task got 11% dearer (see RESULTS.md). Other services work as before.

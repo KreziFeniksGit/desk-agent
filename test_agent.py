@@ -1,4 +1,5 @@
 """Offline tests: the models are faked, so these cost nothing."""
+import os
 import sys
 import tempfile
 import time
@@ -511,6 +512,31 @@ class AgentTest(unittest.TestCase):
         code, _ = agent.run_command(f'"{sys.executable}" -c "import time; time.sleep(30)"',
                                     self.root, seconds=1)
         self.assertIsNone(code)
+
+    def test_commands_do_not_get_keys_tokens_or_passwords(self):
+        secrets = {"ANTHROPIC_API_KEY": "a", "GH_TOKEN": "b", "NPMTOKEN": "c", "PGPASSWORD": "d",
+                   "MYSQL_PWD": "e", "AZURE_STORAGE_CONNECTION_STRING": "f",
+                   "MY_DATABASE": "postgres://me:hunter2@db/app", "ODDLY_NAMED": "g"}
+        plain = {"KEYBOARD_LAYOUT": "us", "MY_DATABASE_HOST": "postgres://db/app", "PWD": "/tmp",
+                 "TOKENIZERS_PARALLELISM": "false"}
+        named = {"thinker": {"key_env": "ODDLY_NAMED"}}  # the key of a model, whatever its name
+        with mock.patch.dict(os.environ, {**secrets, **plain}), \
+                mock.patch.object(agent.models, "read", return_value=named):
+            os.environ.pop(agent.KEEP_ENV, None)
+            passed = agent.project_env()
+            self.assertEqual([name for name in secrets if name in passed], [])
+            self.assertEqual({name: passed.get(name) for name in plain}, plain)
+            _, output = agent.run_command(
+                f'"{sys.executable}" -c "import os; print(os.environ.get(\'GH_TOKEN\'))"', self.root)
+            self.assertEqual(output, "None")
+            code, output = agent.run_command(
+                f'"{sys.executable}" -c "import os; os.environ[\'GH_TOKEN\']"', self.root)
+            self.assertNotEqual(code, 0)
+            self.assertIn("DESK_AGENT_KEEP=GH_TOKEN", output)
+            os.environ[agent.KEEP_ENV] = "gh_token, PGPASSWORD"
+            passed = agent.project_env()
+            self.assertEqual((passed["GH_TOKEN"], passed["PGPASSWORD"]), ("b", "d"))
+            self.assertNotIn("ANTHROPIC_API_KEY", passed)
 
     @staticmethod
     def desk(prompt):

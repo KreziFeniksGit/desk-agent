@@ -457,11 +457,47 @@ def kill_tree(process):
         os.killpg(process.pid, signal.SIGKILL)
 
 
+# a variable with one of these in its name, between underscores, is not passed to project commands
+SECRET_WORDS = {"KEY", "KEYS", "PASS", "PWD", "PAT", "DSN"}
+SECRET_ENDS = ("APIKEY", "ACCESSKEY", "TOKEN", "TOKENS", "SECRET", "SECRETS", "PASSWORD", "PASSWD",
+               "CREDENTIAL", "CREDENTIALS")
+URL_PASSWORD = re.compile(r"://[^/\s:@]*:[^/\s@]+@")  # a database or proxy address with its password
+KEEP_ENV = "DESK_AGENT_KEEP"  # names, with commas between them, that are passed after all
+
+
+def secret_names():
+    """The environment variables that look like keys, tokens or passwords."""
+    keys = set()
+    try:
+        keys = {entry.get("key_env") for entry in models.read().values()}  # whatever they are called
+    except Exception:
+        pass  # a broken models.json is reported where the models are read
+    kept = {name.strip().upper() for name in os.environ.get(KEEP_ENV, "").split(",")}
+
+    def secret(name, value):
+        upper = name.upper()
+        if upper in kept or upper == "PWD":  # PWD is only the current folder
+            return False
+        words = re.split("[^A-Z0-9]+", upper)
+        return (name in keys or "CONNECTION_STRING" in upper or bool(URL_PASSWORD.search(value))
+                or any(word in SECRET_WORDS or word.endswith(SECRET_ENDS) for word in words))
+
+    return sorted(name for name, value in os.environ.items() if secret(name, value))
+
+
+def project_env():
+    """The environment for a command of the project: ours without the secrets. Code in the project
+    can print what it sees, and the output goes to the models."""
+    hidden = set(secret_names())
+    return {name: value for name, value in os.environ.items() if name not in hidden}
+
+
 def run_command(command, cwd, seconds=RUN_SECONDS, env=None):
     """(exit code or None if it was stopped, output)"""
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" \
         else {"start_new_session": True}
-    process = subprocess.Popen(command, shell=True, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+    process = subprocess.Popen(command, shell=True, cwd=cwd, env=project_env() if env is None else env,
+                               stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **group)
     try:
         out = process.communicate(timeout=seconds)[0]
@@ -476,12 +512,18 @@ def run_command(command, cwd, seconds=RUN_SECONDS, env=None):
     except BaseException:  # Ctrl-C must not leave it running
         kill_tree(process)
         raise
-    return code, out.decode("utf-8", errors="replace").replace("\r\n", "\n").rstrip()
+    output = out.decode("utf-8", errors="replace").replace("\r\n", "\n").rstrip()
+    if code != 0:
+        missed = [name for name in secret_names() if name in output]
+        if missed:  # so that a failure for lack of one is not taken for a bug
+            output += (f"\n(Hidden from this command as secrets: {', '.join(missed)}. The person can pass "
+                       f"one with {KEEP_ENV}={missed[0]}.)")
+    return code, output
 
 
 def run_check(program, script, cwd):
     """Run a throwaway script from the project folder, where it can import the project's code."""
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
+    env = {**project_env(), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
         part for part in (str(cwd), os.environ.get("PYTHONPATH")) if part)}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         path = Path(folder) / ("check" + CHECKERS[program])

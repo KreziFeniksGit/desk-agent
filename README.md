@@ -255,6 +255,10 @@ python agent.py --merge --root path/to/project --test "python -m unittest"
   command you allow runs as you, and may run code the agent has just written.
 - **`--test "COMMAND"` runs that command without asking**, as often as the agent wants, on code it
   has just changed. Started from a chat, this is the only command it can run.
+- **Commands do not get your keys.** Environment variables that look like keys, tokens or passwords
+  (by their name, or an address with a password in it) are left out of every command the agent runs.
+  If your tests need one, name it in `DESK_AGENT_KEEP`, for example `DESK_AGENT_KEEP=SECRET_KEY`.
+  This hides variables only: a command can still read your files.
 - **Parts of your files are sent to the services you choose.** Files named like secrets are skipped:
   `.env`, `*.key` and `*.pem`; data, settings and scripts with `secret`, `password` or `credential`
   in the name; and code files named just that, such as `secrets.py`. Other code is read, so a secret
