@@ -211,12 +211,13 @@ def run_side(command, text, folder, who):
         raise Outage(f"{who} could not start: {error}") from None
 
 
-def desk(config, folder, text, session):
+def desk(config, folder, text, session, subagents=False):
     """One stage with the desk agent, in a process of its own."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         spec, out = Path(temp) / "spec.json", Path(temp) / "out.json"
         spec.write_text(json.dumps({"config": config, "project": str(folder), "task": text,
-                                    "session": str(session), "out": str(out)}), encoding="utf-8")
+                                    "session": str(session), "out": str(out),
+                                    "subagents": subagents}), encoding="utf-8")
         done = run_side([sys.executable, "-B", str(Path(__file__)), "child", str(spec)], "", folder,
                         "the desk agent")
         if not out.exists():
@@ -251,14 +252,16 @@ def child(spec_file):
     chat = q.Talk() if not config or config["thinker"]["provider"] == "claude" else None  # as agent.py does
     try:
         result = agent.run(spec["project"], spec["task"], llm=llm, confirm=confirm, job=job,
-                           session=loop.Memory(Path(spec["session"])), chat=chat)
+                           session=loop.Memory(Path(spec["session"])), chat=chat,
+                           subagents=spec["subagents"])
     except Exception as error:  # recorded, so the money already spent is not lost
         result = {"report": f"{type(error).__name__}: {error}"}
     finally:
         if chat:
             chat.close()
     Path(spec["out"]).write_text(json.dumps(
-        {"calls": calls, "refused": len(refused), "report": str(result.get("report"))[-1500:]},
+        {"calls": calls, "refused": len(refused), "report": str(result.get("report"))[-1500:],
+         "subtasks": [line for line in result.get("log", []) if line.startswith("- TASK")]},
         default=str), encoding="utf-8")
 
 
@@ -407,7 +410,8 @@ def one(problem, k, side, run):
     folder.mkdir(parents=True, exist_ok=True)
     text, start = prompt(problem, k), time.time()
     if side == "agent":
-        result = desk(run["config"], folder, text, run["work"] / f"{problem}-session.json")
+        result = desk(run["config"], folder, text, run["work"] / f"{problem}-session.json",
+                      run["data"]["settings"].get("subagents", False))
     else:
         result = PLAIN[run["plain"]["provider"]](run["plain"], folder, text, state)
     result["seconds"] = round(time.time() - start)
@@ -450,6 +454,8 @@ def run(args):
                  "or run only the agent with --sides agent.")
     settings = {"arms": sides, "plain": plain["provider"],
                 "models": {**{role: config[role]["model"] for role in models.ROLES}, "plain": plain["model"]}}
+    if args.subagents:
+        settings["subagents"] = True
     prices = parse_prices(args.price)
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"{args.name}.json"
@@ -491,6 +497,7 @@ def main(argv=None):
         parser.add_argument(f"--{role}-key-env", metavar="NAME")
     parser.add_argument("--price", action="append", metavar="MODEL=IN,CACHED,OUT", help="per million tokens")
     parser.add_argument("--only", help="some of " + ",".join(ENTRY))
+    parser.add_argument("--subagents", action="store_true", help="run the desk agent with --subagents")
     parser.add_argument("--sides", default="agent,plain")
     parser.add_argument("--cap", type=float, help="start no new stage once this many dollars are spent")
     args = parser.parse_args(argv)

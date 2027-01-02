@@ -250,8 +250,9 @@ python agent.py "task" --root path/to/project --subagents --max-cost 5
 - The same rules hold for commands and protected files, `--max-cost` covers them all, and `--undo`
   puts back what they changed.
 - Claude models only.
-- **Off by default, and not measured.** Tried with real models once, on a toy project. Each subagent reads
-  the project again, so a task may well cost more.
+- **Off by default, with no gain shown.** On one 5-stage program the thinker never started a subagent on
+  its own: price ($1.18) and tests (160 of 167) came out as without the flag. Each subagent reads the
+  project again, so using one may well cost more.
 
 ### Several tasks at once
 

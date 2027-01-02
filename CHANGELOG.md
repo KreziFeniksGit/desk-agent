@@ -3,7 +3,8 @@
 ## Unreleased
 
 - `--subagents`: the thinker may give parts of a task to up to three Haiku, Sonnet or Opus agents.
-  Off by default; no measurement yet.
+  Off by default; in one 5-stage run Opus never used it.
+  `bench/benchmark.py` takes `--subagents` too.
 - Code about passwords or credentials, such as `password_validation.py`, is now searched and edited.
   Before, any file with such a word in its name was left out, and a search could report that no line
   matched. Code files named just `secrets.py`, `credentials.py` and the like are still left out, and
