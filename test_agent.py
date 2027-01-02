@@ -47,6 +47,50 @@ def edit(old, new, name="app.py"):
     return f"EDIT: {name}\n@@OLD\n{old}\n@@NEW\n{new}\n@@END"
 
 
+class SubagentTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "app.py").write_text(CODE)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_agent(self, *replies, **kw):
+        self.fake = Fake(*replies)
+        return agent.run(self.root, "Raise it", llm=self.fake, confirm=lambda command: True,
+                         subagents=True, **kw)
+
+    def test_a_subagent_edits_and_reports_back(self):
+        result = self.run_agent("TASK sonnet: set LIMIT to 12 in app.py\nDONE: too early",
+                                edit("LIMIT = 11", "LIMIT = 12"), "DONE: LIMIT is 12", "DONE: raised")
+        self.assertIn("LIMIT = 12", (self.root / "app.py").read_text())
+        self.assertEqual(result["edited"], ["app.py"])
+        self.assertIn("LIMIT is 12", self.fake.prompts[3])
+        self.assertIn("DONE was ignored: read the subagent's report first", self.fake.prompts[3])
+        self.assertIn("TASK: set LIMIT to 12 in app.py", self.fake.prompts[1])
+        self.assertNotIn("TASK haiku:", self.fake.systems[1])  # no subagents of subagents
+        self.assertIn("no command was run to check app.py", result["report"])
+        self.assertAlmostEqual(result["usage"]["cost"], 0.006)  # four Opus replies and two searches
+        self.assertTrue(any(line.startswith("- EDIT app.py") for line in result["log"]))
+
+    def test_there_is_a_most(self):
+        replies = ["TASK haiku: a", "DONE: a"] * agent.MAX_SUBTASKS
+        self.run_agent(*replies, "TASK haiku: one more", "DONE: ok")
+        self.assertIn(f"{agent.MAX_SUBTASKS} subagents is the most", self.fake.prompts[-1])
+
+    def test_an_unknown_model_and_the_flag_off(self):
+        self.run_agent("TASK giant: x", "DONE: ok")
+        self.assertIn("the model must be one of haiku, sonnet, opus", self.fake.prompts[1])
+        self.assertEqual(agent.parse("TASK haiku: x")[0], [])
+
+    def test_its_test_run_counts_for_the_caller(self):
+        command = f'"{sys.executable}" -c "pass"'
+        result = self.run_agent("TASK opus: raise LIMIT", edit("LIMIT = 11", "LIMIT = 12")
+                                + f"\nRUN: {command}\nDONE IF PASS: done", "DONE: raised")
+        self.assertNotIn("no command was run", result["report"])
+
+
 class HelperTest(unittest.TestCase):
     def test_the_job_goes_on_when_the_helper_does_not_answer(self):
         with tempfile.TemporaryDirectory() as folder:

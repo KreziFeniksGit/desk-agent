@@ -47,6 +47,9 @@ except ImportError:  # Python 3.10
 
 MAX_STEPS = 40              # only a guard against a loop that never ends
 MAX_ACTIONS = 12            # searches and commands per step; edits are free, so they are never cut
+MAX_SUBTASKS = 3            # subagents in one job, with --subagents
+SUB_STEPS = 15              # steps of one subagent
+SUB_MODELS = {"haiku": loop.WORKER_MODEL, "sonnet": "claude-sonnet-5-6", "opus": loop.BOSS_MODEL}
 NOTE_CHARS = 6000           # size of the notepad
 DESK_CHARS = 48_000         # project lines in front of Opus, kept from step to step
 MESSAGE_CHARS = 96_000      # new lines in one message of a conversation, where only new text costs much
@@ -158,12 +161,22 @@ OUTPUT_SYSTEM = (
     "useful first: errors, failures, what the task asks about). Reply LINES: none if nothing is."
 )
 
+SUBAGENTS = f"""
+
+You may give a part of the task to a subagent, as one more action:
+TASK haiku: <the part, on one line>   (or TASK sonnet: or TASK opus:)
+An agent of that model does it in this project, with the same actions, and sends back a short report. It sees only your line and the user's rules, so name the files, what to do and how to check it. At most {MAX_SUBTASKS} in a job, one after another. Each reads the project afresh and costs money: use one only for a part that is large and separate, and do small things yourself. haiku: mechanical work; sonnet: ordinary work; opus: hard reasoning."""
+IS_SUBAGENT = ("\n\nAnother agent gave you this TASK, a part of a larger one. Do only this part. DONE is "
+               "your report to that agent: say what it needs to go on, such as names and what is left.")
+
 HEAD = re.compile(r"^(FIND|SHOW|GREP|RUN|CHECK|EDIT|CREATE|DROP|NOTE|DONE IF PASS|DONE):[ \t]*(.*)$")
 TALK_HEAD = re.compile(HEAD.pattern.replace("(FIND", "(SAY|ASK|PLAN|FIND"))
+SUB_LINE = re.compile(r"^TASK[ \t]+([A-Za-z]+):[ \t]*(.*)$")
 
 
-def parse(reply, talk=None):
+def parse(reply, talk=None, subagents=False):
     """(actions, drops, notes, problems, if_pass, done). An action is (kind, argument, old, new).
+    subagents: TASK lines are actions too, with the model's name as old.
     if_pass: the report in done counts only if the checks of the same reply pass.
     talk: a dict that takes what is said to the user: "say", and "ask" as (ASK or PLAN, the text)."""
     heads = HEAD if talk is None else TALK_HEAD
@@ -173,13 +186,17 @@ def parse(reply, talk=None):
         head = heads.match(lines[i])
         i += 1
         if not head:
+            sub = subagents and SUB_LINE.match(lines[i - 1])
+            if sub and sub.group(2).strip():
+                actions.append(("TASK", sub.group(2).strip(), sub.group(1).lower(), None))
             continue
         kind, rest = head.group(1), head.group(2).strip()
         if kind == "SAY":
             talk["say"] = rest
             continue
         if kind in ("ASK", "PLAN"):  # ends the reply; an action after it was not meant for the user
-            end = next((n for n in range(i, len(lines)) if heads.match(lines[n])), len(lines))
+            end = next((n for n in range(i, len(lines))
+                        if heads.match(lines[n]) or subagents and SUB_LINE.match(lines[n])), len(lines))
             talk["ask"] = (kind, "\n".join([rest] + lines[i:end]).strip())
             if end < len(lines):
                 problems.append(f"everything after {kind} was skipped")
@@ -841,8 +858,10 @@ def next_message(problems, lines, results, last, talk="", others=""):
 
 def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_cost=None,
         model=loop.BOSS_MODEL, session=None, say=lambda text: None, allowed=None,
-        job=None, chat=None):
-    """job: a people.Job if a person may talk with the agent; without it nothing is asked or kept.
+        job=None, chat=None, subagents=False, files=None, watch=None):
+    """subagents: TASK actions may start other agents. files, watch: a subagent gets its caller's Files
+    and Job, so that one undo covers both and the user can still stop it.
+    job: a people.Job if a person may talk with the agent; without it nothing is asked or kept.
     chat: a quotegate.Talk if the steps are to be one conversation; without it each is a fresh call."""
     began, times, ask_model = time.monotonic(), [], llm
 
@@ -863,7 +882,9 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
         finally:
             times.append({"who": "command", "seconds": round(time.monotonic() - start, 1)})
 
-    files = Files(job.root if job else root, job)
+    files = files or Files(job.root if job else root, job)
+    keeper, may = job or watch, confirm  # who records changes; what a subagent may ask
+    touched_ever, subtasks = [], 0
     project = loop.Project(files.root)
     system, earlier = CHAT_SYSTEM if chat else SYSTEM, ""
     if allowed:  # one command that runs without asking, only if it is written exactly like this
@@ -871,6 +892,10 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
     if confirm is None:  # nobody can answer: say so first, or Opus pays to write checks that never run
         system += ONLY_COMMAND if allowed else NO_COMMANDS
         confirm = refuse
+    if subagents:
+        system += SUBAGENTS
+    if watch:
+        system += IS_SUBAGENT + watch.system_rules()
     if session is not None:
         system += loop.SESSION_SYSTEM.replace("before ANSWER", "before DONE")
         earlier = session.recent()[0]
@@ -947,8 +972,45 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                 "results": results, "check": last_check, "checks": checks.data(), "steps": trace_before + len(trace),
                 "held": {rel: sorted(numbers) for rel, numbers in desk.held.items()},
                 "lines": {rel: project.files[rel] for rel in desk.held if rel in project.files},
-                "cut_off": cut_off}
+                "cut_off": cut_off, "subtasks": subtasks}
             job.write()
+
+    def delegate(name, part):
+        """Run a subagent. Returns what to tell Opus about it."""
+        nonlocal subtasks, project
+        if name not in SUB_MODELS:
+            return f"TASK {name}: not run, the model must be one of {', '.join(SUB_MODELS)}"
+        if subtasks >= MAX_SUBTASKS:
+            return f"TASK {name}: not run, {MAX_SUBTASKS} subagents is the most. Do it yourself."
+        left = None if max_cost is None else max_cost - sum(one.get("cost", 0) for _, one in used)
+        if left is not None and left <= 0:
+            return f"TASK {name}: not run, the cost limit is reached"
+        subtasks += 1
+        save(cut_off=True)
+        tell(f"  subagent ({name}): {part[:100]}")
+        talk_of_its_own = type(chat)() if chat else None
+        try:
+            sub = run(files.root, part, llm=ask_model, confirm=may, steps=min(steps, SUB_STEPS),
+                      max_cost=left, model=SUB_MODELS[name], allowed=allowed, chat=talk_of_its_own,
+                      files=files, watch=keeper, say=lambda text: tell("    " + text.strip()))
+        finally:
+            if talk_of_its_own:
+                talk_of_its_own.close()
+        used.append(("sub", sub["usage"]))
+        times.extend(sub["times"])
+        project = reload()
+        for rel in sub["touched"]:
+            checks.edited(rel)
+        theirs = sub["checks"]
+        if theirs.last:  # its commands ran after every change made before them, ours too
+            for command, one in theirs.last.items():
+                checks.ran(command, one["code"])
+            checks.unchecked = list(theirs.unchecked)
+        touched_ever.extend(sub["touched"])
+        log.extend(line for line in sub["log"] if line.startswith(("- EDIT", "- CREATE", "- RUN", "- CHECK")))
+        log.append(f"- TASK {name} {part[:80]}: {'finished' if sub['finished'] else 'not finished'}")
+        return (f"TASK {name}: {part[:200]}\nThe subagent reports ({MAX_SUBTASKS - subtasks} more allowed):\n"
+                + sub["report"])
 
     report, why, waiting = None, f"the {steps} steps ran out", False
 
@@ -960,6 +1022,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
             last_check = tuple(state["check"]) if state["check"] else None
             checks = Checks(state.get("checks"))
             desk.held = {rel: set(numbers) for rel, numbers in state["held"].items()}
+            subtasks = state.get("subtasks", 0)
             desk.follow(state["lines"], project.files)  # the user may have changed files meanwhile
             if state["cut_off"]:
                 problems = problems + ["the last step was cut off in the middle: DONE SO FAR has what was "
@@ -969,7 +1032,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
             problems += desk.trim(project, fresh)
         save(cut_off=bool(state and state["cut_off"]))
         for step in range(1, steps + 1):
-            if job and job.take():
+            if job and job.take() or watch and watch.unread()[1]:
                 why = "you stopped it"
                 break
             if max_cost is not None and sum(one.get("cost", 0) for _, one in used) >= max_cost:
@@ -981,7 +1044,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
             if job:  # if it is killed from here on, the step was carried out only in part
                 job.data["state"]["cut_off"] = True
             talk = {} if job else None
-            actions, drops, notes, problems, if_pass, done = parse(reply, talk)
+            actions, drops, notes, problems, if_pass, done = parse(reply, talk, subagents)
             said, ask = (talk.get("say"), talk.get("ask")) if job else (None, None)
             tell(f"Step {trace_before + step}" + (f": {said}" if said else ""))
             # until a plan is agreed nothing is changed or run, whatever Opus wrote
@@ -1012,9 +1075,12 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     clean = changed = False
                     outputs.append(f"{kind} {argument}: not carried out, the user must agree to a PLAN first")
                     continue
-                if job and kind not in ("FIND", "SHOW", "GREP"):
-                    job.look()
-                if kind == "FIND":
+                if keeper and kind not in ("FIND", "SHOW", "GREP", "TASK"):
+                    keeper.look()
+                if kind == "TASK":
+                    clean = False
+                    outputs.append(delegate(old, argument))
+                elif kind == "FIND":
                     clean = False
                     if at not in ahead:  # FINDs that follow each other see the same files
                         row = []
@@ -1062,9 +1128,9 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     if tested_nothing(output):
                         empty.append(argument)
                     before, project = project.files, reload()
-                    if job:
-                        job.changed(files)  # a command may have changed them too
-                        outputs[-1] += job.by_command(before, project.files)
+                    if keeper:
+                        keeper.changed(files)  # a command may have changed them too
+                        outputs[-1] += keeper.by_command(before, project.files)
                 elif kind == "CHECK EDIT":
                     if last_check:
                         lines = last_check[1].split("\n")
@@ -1107,9 +1173,9 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                         if code != 0:
                             failed = (program, script)
                         before, project = project.files, reload()
-                        if job:
-                            job.changed(files)
-                            shown += job.by_command(before, project.files)
+                        if keeper:
+                            keeper.changed(files)
+                            shown += keeper.by_command(before, project.files)
                     log.append(f"- CHECK {name}: {what}")
                     tell(f"  tried {name}: {what}")
                     outputs.append(f"CHECK {name}: {what}{shown}")
@@ -1117,8 +1183,8 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     ok, happened = files.create(argument, new) if kind == "CREATE" \
                         else files.edit(argument, old, new)
                     clean, changed = clean and ok, changed and ok
-                    if job and ok:
-                        job.changed(files)
+                    if keeper and ok:
+                        keeper.changed(files)
                     did = "changed" if kind == "EDIT" else "made"
                     tell(f"  {did} {argument}" if ok else f"  could not change {argument}: {happened}")
                     log.append(f"- {kind} {argument}: {happened}")
@@ -1128,6 +1194,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                         project = reload([rel])
                         checks.edited(rel)
                         touched.append(rel)
+                        touched_ever.append(rel)
                         if kind == "CREATE" and rel in project.files:
                             desk.add(rel, 1, min(len(project.files[rel]), SHOW_LINES))
                             given.add(rel, 1, min(len(project.files[rel]), SHOW_LINES))
@@ -1152,7 +1219,9 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
                     report = done + checks.notes()
                     break
                 reason = "read the results of this step first"
-                if if_pass:
+                if any(one[0] == "TASK" for one in actions):
+                    reason = "read the subagent's report first"
+                elif if_pass:
                     reason = "not every action was carried out" if not changed else \
                         "a file you changed has an error in it" if broken else \
                         not_passed(actions, codes, empty)
@@ -1220,7 +1289,7 @@ def run(root, task, llm=q.call_claude, confirm=ask_user, steps=MAX_STEPS, max_co
     return {"report": report, "finished": finished, "steps": len(trace), "usage": total, "log": log,
             "edited": files.edited, "created": files.created,
             "backup": str(files.backup) if files.edited else None, "trace": trace,
-            "times": times, "seconds": whole}
+            "times": times, "seconds": whole, "touched": touched_ever, "checks": checks}
 
 
 def someone_there():
@@ -1268,6 +1337,9 @@ def arguments():
     parser.add_argument("--parallel", action="store_true",
                         help="work in a separate copy of the project, so that it can run next to other tasks")
     parser.add_argument("--plan", action="store_true", help="show a plan and wait before changing anything")
+    parser.add_argument("--subagents", action="store_true",
+                        help=f"the thinker may give parts of the task to up to {MAX_SUBTASKS} subagents "
+                             "(Claude models only)")
     parser.add_argument("--follow", action="store_true",
                         help="this task corrects or builds on the last one, without a --session")
     parser.add_argument("--no-questions", action="store_true", help="never ask, take the likeliest meaning")
@@ -1353,6 +1425,9 @@ def main():
             entry["provider"] not in ("claude", "opencode") and not entry.get("price")
             for entry in config.values()):
         print("--max-cost cannot count a model with no price set; --steps limits the job.")
+    if args.subagents and config and config["thinker"]["provider"] != "claude":
+        print("--subagents works with Claude models only.")
+        return 1
     person = someone_there()
     talk = {"questions": not args.no_questions, "reader": ask_person if person else None}
     if args.answer is not None:
@@ -1385,7 +1460,7 @@ def main():
     try:
         result = run(args.root, job.data["task"], **chosen, confirm=ask_user if person else None,
                      steps=args.steps, max_cost=args.max_cost, model=args.model, say=print,
-                     allowed=args.test, job=job, chat=chat,
+                     allowed=args.test, job=job, chat=chat, subagents=args.subagents,
                      session=session_memory(args.root, name) if name else None)
     finally:
         if chat:
@@ -1413,7 +1488,8 @@ def main():
     if not result["finished"]:
         print(f"\nTo go on: --answer \"{'YOUR ANSWER' if waits else 'go on'}\"" + (
             f" --job {job.data['id']}" if job.data.get("copy") else "") + (
-            f" --test \"{args.test}\"" if args.test else ""))
+            f" --test \"{args.test}\"" if args.test else "") + (
+            " --subagents" if args.subagents else ""))
     cost = result["usage"].get("cost", 0)
     whole = f"; ${job.data['cost']:.3f} for the whole job" if job.data["cost"] - cost > 0.0005 else ""
     used = result["usage"]

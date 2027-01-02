@@ -327,7 +327,13 @@ class Job:
             text += APART.format(left=f", and not the folders {', '.join(left)}" if left else "")
         if self.data["plan"] and self.questions:
             text += PLAN_FIRST
-        text += guide(self.root)
+        return text + self.system_rules(said_apart=True)
+
+    def system_rules(self, said_apart=False):
+        """The project's instructions and the user's rules, which a subagent gets too."""
+        text = guide(self.root)
+        if self.data.get("copy") and not said_apart:
+            text = "\n\nThe project folder is a copy without git history: do not use git." + text
         if self.rules:
             text += f"\n\nThe user's rules for this project. Keep them in everything you do:\n{self.rules}"
         return text

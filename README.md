@@ -235,6 +235,24 @@ python agent.py --root path/to/project --undo
 `--session NAME` carries what it wrote down to the next task, `--max-cost` sets a limit in dollars,
 `--plan` makes it show a plan first. `python agent.py --help` lists the rest.
 
+### Subagents
+
+With `--subagents` the thinker may give parts of a task to other agents: Haiku, Sonnet or Opus, its
+choice for each one.
+
+```
+python agent.py "task" --root path/to/project --subagents --max-cost 5
+```
+
+- At most 3 in a job, one after another, and a subagent cannot start its own.
+- Each starts with a small context of its own and sends back a short report. It sees only the line the
+  thinker wrote for it and your rules.
+- The same rules hold for commands and protected files, `--max-cost` covers them all, and `--undo`
+  puts back what they changed.
+- Claude models only.
+- **Off by default, and not measured.** Tried with real models once, on a toy project. Each subagent reads
+  the project again, so a task may well cost more.
+
 ### Several tasks at once
 
 New. Tried with real models on a toy project only: two pairs of tasks, one pair adding to the same
