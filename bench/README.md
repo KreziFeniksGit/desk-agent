@@ -110,7 +110,7 @@ still do.
   in your temp folder and are not told where it is, but nothing stops a program from reading it.
 - It is expensive. Our run of both sides cost about $48 at API prices and 12 hours of work, less by
   the clock with `--parallel`. Start with `--limit 1`.
-- We ran it on Windows only. The Linux and macOS paths are untested.
+- We ran it on Windows, and 20 tasks on Linux. The macOS path is untested.
 
 You need Python 3.12 or newer, `git`, Claude Code signed in, and `uv`
 (`python -m pip install uv`). From the project folder:

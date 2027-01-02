@@ -5,8 +5,8 @@ A coding agent that keeps the strong model's context small, so long work on a pr
 You give it a task. It does the work without loading your project into your chat, tells you which
 files it changed, and can undo them.
 
-**On 58 real bug fixes from SWE-bench Verified it fixed 53, plain Claude Code on Opus 52. On six
-public libraries both passed the same tests. It cost 1.8 to 2 times less when Claude Code is used with
+**On 58 real bug fixes from SWE-bench Verified it fixed 53, plain Claude Code on Opus 52. In a later run of 20 of them it
+fixed 17, plain 19. On six public libraries both passed the same tests. It cost 1.8 to 2 times less when Claude Code is used with
 a claude.ai subscription, and 1.4 to 1.6 times less when it is used with an API key, both counted at
 API prices. It was often slower. Plain Claude Code on Sonnet cost less than desk-agent and fixed 47.**
 [Benchmark results and their limits](#benchmark-results).
@@ -61,6 +61,22 @@ One more bug fixed with one run each is chance: read it as a tie in quality. The
 about the same (median 208 against 205 seconds). We ran it on Windows and left out 13 tasks that could
 not be checked there, so **these numbers cannot be compared with published SWE-bench scores**. The
 models may have seen these bugs in training. [How it was run](RESULTS.md#swe-bench-verified-58-real-bug-fixes).
+
+#### Twenty of them again, on Linux
+
+Run later with the published script, on 20 of these tasks (19 also in the 58):
+
+![Chart: bugs fixed, price and median time on 20 tasks run again on Linux](charts/swe-bench-linux.svg)
+
+| 20 tasks | fixed | price, API key | price, subscription | median time |
+|---|---:|---:|---:|---:|
+| desk-agent | 17 | **$7.26** | **$7.26** | 124 s |
+| plain Claude Code, Opus | **19** | $11.37 | $14.40 | 123 s |
+
+**Plain fixed two more this time.** desk-agent cost 1.6 times less with an API key, 2.0 times less on
+a subscription. One run each, so two bugs could be chance, and this run does not show that desk-agent
+fixes as many. Plain was told which commands it may run; desk-agent's task text was not changed.
+[Details](RESULTS.md#twenty-again-on-linux).
 
 #### With Claude Sonnet
 
@@ -324,8 +340,8 @@ A weaker thinker or searcher may do much worse, so try your pair on a small task
   minified code, do not fit in a search result.
 - One task at a time in the project folder itself; more only with `--parallel`, which has had one
   small trial with real models.
-- Only Windows has been used. The tests also run on macOS and Linux in GitHub Actions, but nobody has
-  used the agent there.
+- Apart from one 20-task benchmark run on Linux, only Windows has been used. The tests
+  also run on macOS and Linux in GitHub Actions.
 - Typing `/desk-agent` has been tried once, from the Claude Code command line on a toy project, not
   in the desktop app.
 

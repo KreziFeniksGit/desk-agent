@@ -1,6 +1,6 @@
 # What has been measured
 
-Unless a table says otherwise, everything here ran with Claude Opus 5.6 (thinker, medium effort) and
+Unless a table or section says otherwise, everything here ran with Claude Opus 5.6 (thinker, medium effort) and
 Claude Haiku 5.5 (searcher) through Claude Code, on Windows, in December 2026. Prices are what Claude Code reports, at API prices.
 These are small samples: apart from the Commit0 tables, most numbers are one run.
 
@@ -196,6 +196,65 @@ searching. Same version of the agent as in the first run, one task at a time, on
 | `sympy-18199` | ✗ $0.08, 139 s | ✗ $0.06, 132 s | ✗ $0.10, 107 s | ✗ $0.08, 90 s |
 | `sympy-20438` | ✗ $0.33, 338 s | ✗ $0.18, 205 s | ✓ $0.66, 1692 s | ✗ $0.20, 306 s |
 | `sympy-21379` | ✓ $0.12, 185 s | ✓ $0.07, 143 s | ✓ $0.18, 159 s | ✓ $0.07, 81 s |
+
+</details>
+
+### Twenty again, on Linux
+
+A second run in January 2027, on a Linux cloud machine, with `bench/swebench.py`: the first 20 tasks
+in the script's order that pass its check there. desk-agent was the version at commit `5c80334`.
+Plain Claude Code was Opus 5.6 as before. Both sides ran at the same time, two tasks each. 19 of the
+20 are among the 58 above. One run each.
+
+![Chart: bugs fixed, price and median time on 20 tasks run again on Linux](charts/swe-bench-linux.svg)
+
+| 20 tasks | desk-agent | plain Claude Code |
+|---|---:|---:|
+| fixed | 17 | 19 |
+| price, plain keeping its cache for one hour | $7.26 | $14.40 |
+| price, both keeping it for five minutes | $7.26 | $11.37 |
+| time, all tasks added up | 128 min | 153 min |
+| time, median task | 124 s | 123 s |
+
+- **Plain fixed two more:** `sympy-20438` and `sphinx-8548`. desk-agent fixed nothing that plain missed.
+- On the 19 tasks that are also in the first run, desk-agent fixed 17 then and 16 here, plain 18 both
+  times. `sphinx-8548`, which desk-agent missed here, it fixed then.
+- **Price:** about 1.6 times less at the five-minute price, 2.0 times less than plain cost as run.
+- **One change against the first run:** plain's task text got a paragraph saying which commands run:
+  only those that start with `python`, how to read and edit files, and where to put a scratch script.
+  It had 4 commands refused. desk-agent's text was not changed, and it had 38 refused, 29 of them
+  on two SymPy tasks that it still fixed. The first run had 155 for plain and 11 for desk-agent.
+- The two runs share almost all their tasks, so do not add them up.
+- Three tasks failed the check on this machine before any model saw them: `pylint-4551`,
+  `sphinx-11510` and `xarray-3993`.
+
+<details>
+<summary>All 20 tasks</summary>
+
+✓ fixed, ✗ not fixed, then price (five-minute cache) and time.
+
+| task | desk-agent | plain Claude Code |
+|---|---|---|
+| `django-10554` | ✓ $0.41, 143 s | ✓ $0.67, 956 s |
+| `django-11138` | ✓ $0.41, 169 s | ✓ $0.51, 131 s |
+| `django-13837` | ✓ $0.12, 53 s | ✓ $0.22, 173 s |
+| `django-14007` | ✓ $0.14, 71 s | ✓ $0.21, 48 s |
+| `django-15161` | ✓ $0.17, 100 s | ✓ $0.47, 115 s |
+| `django-15252` | ✓ $0.37, 279 s | ✓ $0.46, 212 s |
+| `django-15503` | ✓ $0.15, 63 s | ✓ $0.20, 35 s |
+| `django-16560` | ✓ $0.36, 148 s | ✓ $0.50, 91 s |
+| `django-16661` | ✓ $0.12, 105 s | ✓ $0.14, 73 s |
+| `django-17084` | ✓ $0.13, 72 s | ✓ $0.18, 41 s |
+| `pytest-6197` | ✓ $0.26, 215 s | ✓ $0.34, 583 s |
+| `sphinx-8548` | ✗ $0.49, 169 s | ✓ $0.92, 248 s |
+| `sphinx-8593` | ✓ $0.08, 45 s | ✓ $0.25, 85 s |
+| `sympy-13091` | ✓ $2.10, 2233 s | ✓ $1.97, 2326 s |
+| `sympy-14531` | ✓ $0.33, 223 s | ✓ $0.82, 949 s |
+| `sympy-15349` | ✓ $0.06, 44 s | ✓ $0.16, 25 s |
+| `sympy-16597` | ✓ $0.90, 2941 s | ✓ $2.24, 2070 s |
+| `sympy-20438` | ✗ $0.33, 463 s | ✓ $0.60, 833 s |
+| `xarray-6599` | ✓ $0.18, 59 s | ✓ $0.21, 94 s |
+| `xarray-6992` | ✗ $0.14, 87 s | ✗ $0.30, 68 s |
 
 </details>
 
@@ -451,7 +510,7 @@ nothing here says how it or the plain models would do on the web.
 
 ## Not measured
 
-Other models, other services, macOS and Linux, long work in large codebases, languages other than
+Other models, other services, macOS, use of the agent on Linux beyond one benchmark run, long work in large codebases, languages other than
 Python to any serious extent. [bench/](bench/README.md) is there to change that. It is the public version of the
-script behind the first table, not the identical one, and it has only been run with stand-in
-models.
+script behind the first table, not the identical one. The SWE-bench
+script has been run with real models; the other has only been run with stand-in models.

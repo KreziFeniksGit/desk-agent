@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="358" viewBox="0 0 760 358" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>SWE-bench Verified: 20 tasks again, on Linux</title>
+<rect width="760" height="358" rx="8" fill="#fcfcfb" stroke="#dcdbd4"/>
+<text x="20" y="30" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">SWE-bench Verified: 20 tasks again, on Linux</text>
+<rect x="20" y="43" width="11" height="11" rx="2" fill="#2a78d6"/>
+<text x="37" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">desk-agent</text>
+<rect x="129" y="43" width="11" height="11" rx="2" fill="#a3a29a"/>
+<text x="146" y="53" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">plain Claude Code</text>
+<text x="20" y="96" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Tasks fixed (of 20)</text>
+<text x="139" y="119.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M149,106h422.4a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-422.4z" fill="#2a78d6"/>
+<text x="581.4" y="119.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">17</text>
+<text x="139" y="146.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M149,133h472.1a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-472.1z" fill="#a3a29a"/>
+<text x="631.1" y="146.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">19</text>
+<path d="M148.5,102V155" stroke="#dcdbd4"/>
+<text x="20" y="190" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Total cost (five-minute cache)</text>
+<text x="139" y="213.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M149,200h317.3a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-317.3z" fill="#2a78d6"/>
+<text x="476.3" y="213.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$7.26</text>
+<text x="139" y="240.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M149,227h497.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-497.0z" fill="#a3a29a"/>
+<text x="656.0" y="240.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">$11.37</text>
+<path d="M148.5,196V249" stroke="#dcdbd4"/>
+<text x="20" y="284" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600">Median time per task</text>
+<text x="139" y="307.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">desk-agent</text>
+<path d="M149,294h497.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-497.0z" fill="#2a78d6"/>
+<text x="656.0" y="307.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">124 s</text>
+<text x="139" y="334.5" font-size="13" fill="#52514e" text-anchor="end" font-weight="400">plain, Opus</text>
+<path d="M149,321h493.0a4,4 0 0 1 4,4v10a4,4 0 0 1 -4,4h-493.0z" fill="#a3a29a"/>
+<text x="652.0" y="334.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">123 s</text>
+<path d="M148.5,290V343" stroke="#dcdbd4"/>
+</svg>
